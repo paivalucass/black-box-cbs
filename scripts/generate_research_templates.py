@@ -208,24 +208,158 @@ class Builder:
                 node = nodes[endpoint.node]
                 port = node.ports[endpoint.port]
                 port.vlans = self.membership[link.id]
-                port.pcp_map = list(range(8))
-                port.class_to_queue = list(range(8))
-                capacities = [48, 96, 128, 160, 256, 256, 160, 128]
-                fractions = {4: .65, 5: .20, 6: .10}
-                if self.profile.topology == 'cascade' and link.bitrate == 100e6 and node.kind == 'switch':
-                    fractions = {4: .10, 5: .12, 6: .10}
-                    capacities = [24, 48, 80, 96, 96, 128, 96, 128]
-                port.queues = [Queue(capacity=capacities[q], shaper='cbs' if node.kind == 'switch' and q in fractions else 'sp',
-                                     idle_slope=link.bitrate * fractions.get(q, .1), optimize=False) for q in range(8)]
-        result = compile_scenario(s)
-        for load in result['loads']:
-            node = nodes[load['node']]
-            queue = node.ports[load['port']].queues[load['queue']]
-            if queue.shaper == 'cbs':
-                queue.optimize = True
+        end_station_queues(s)
         devices = sum(n.kind == 'device' for n in s.nodes)
         s.name = f'{PROFILES.index(self.profile)+1:02d} {self.profile.name} | {devices} devices, {len(s.nodes)-devices} switches, {len(s.flows)} flows'
         return s
+
+
+# Three traffic classes; larger indices retain the highest priority.
+# PCP 2 -> B, PCP 3..7 -> A, all remaining PCPs -> best effort.
+PCP_CLASSES = [0, 0, 1, 2, 2, 2, 2, 2]
+
+
+def end_station_queues(s):
+    rates = {(ep.node, ep.port): link.bitrate for link in s.links for ep in [link.a, link.b]}
+    for node in s.nodes:
+        for port in node.ports:
+            rate = rates[node.id, port.index]
+            port.pcp_map = PCP_CLASSES.copy()
+            port.class_to_queue = [0, 1, 2]
+            port.queues = [
+                Queue(capacity=128, shaper='sp', optimize=False),
+                Queue(capacity=128, shaper='cbs' if node.kind == 'device' else 'sp', idle_slope=.15 * rate, optimize=False),
+                Queue(capacity=128, shaper='cbs' if node.kind == 'device' else 'sp', idle_slope=.80 * rate, optimize=False),
+            ]
+    result = compile_scenario(s)
+    nodes = {n.id: n for n in s.nodes}
+    for load in result['loads']:
+        queue = nodes[load['node']].ports[load['port']].queues[load['queue']]
+        queue.optimize = queue.shaper == 'cbs'
+    return s
+
+
+SMALL_PROFILES = [
+    Profile('06-small-chain.json', 'Small four-switch chain', 'SmallChain', 8, 'small_chain', .12, .01, 2406, 'Eight end devices on four switches; sparse periodic and burst traffic.'),
+    Profile('07-small-star.json', 'Small aggregation star', 'SmallStar', 9, 'small_star', .12, .01, 2407, 'Nine end devices on five switches with a central aggregation switch.'),
+    Profile('08-small-ring.json', 'Small six-switch ring', 'SmallRing', 10, 'small_ring', .12, .01, 2408, 'Ten end devices and six ring switches with loop-free static forwarding.'),
+    Profile('09-small-tree.json', 'Small seven-switch tree', 'SmallTree', 11, 'small_tree', .12, .01, 2409, 'Eleven end devices on a seven-switch binary tree.'),
+    Profile('10-small-ladder.json', 'Small eight-switch ladder', 'SmallLadder', 12, 'small_ladder', .12, .01, 2410, 'Twelve end devices on two four-switch rails with cross links.'),
+]
+
+
+class SmallBuilder(Builder):
+    def build_topology(self):
+        kind = self.profile.topology
+        count = {'small_chain':4, 'small_star':5, 'small_ring':6, 'small_tree':7, 'small_ladder':8}[kind]
+        for i in range(count):
+            self.node(f'Sw{i:02d}', 'switch', 250 + (i % 4) * 500, 150 + (i // 4) * 650)
+        if kind == 'small_chain': edges = [(i, i+1) for i in range(count-1)]
+        elif kind == 'small_star': edges = [(0, i) for i in range(1,count)]
+        elif kind == 'small_ring': edges = [(i, (i+1) % count) for i in range(count)]
+        elif kind == 'small_tree': edges = [((i-1)//2, i) for i in range(1,count)]
+        else: edges = [(i, i+1) for i in range(3)] + [(i, i+1) for i in range(4,7)] + [(i, i+4) for i in range(4)]
+        for a,b in edges:self.link(f'Sw{a:02d}', f'Sw{b:02d}', bitrate=100e6, vlans=[10])
+        for i in range(self.profile.groups):
+            switch = i % count
+            self.node(f'Host{i:02d}', 'device', 100 + (switch % 4)*500 + (i//count)*170, 350 + (switch//4)*650)
+            self.link(f'Host{i:02d}', f'Sw{switch:02d}', bitrate=100e6, vlans=[10], length=self.rng.choice([2,5,10]))
+
+    def build_traffic(self):
+        count = self.profile.groups
+        for i in range(count):
+            pcp = [3,2,0][i % 3]
+            self.flow(f'flow_{i:02d}', f'Host{i:02d}', [f'Host{(i+count//2)%count:02d}'], pcp, 10,
+                      [256,800,1200][i%3], [.002,.012,.005][i%3], .020,
+                      burst=3 if pcp==2 else 1, burst_period=.012, start=(i%3)*.0005)
+        if self.profile.topology=='small_ring':
+            self.flow('ring_neighbor', 'Host04', ['Host05'], 3, 10, 256, .005, .020, start=0)
+        # Host00 exercises all three egress queues with competing local sources.
+        self.flow('host00_class_b', 'Host00', [f'Host{count-1:02d}'], 2, 10, 800, .012, .020, burst=4, burst_period=.012, start=0)
+        self.flow('host00_best_effort', 'Host00', [f'Host{count-2:02d}'], 0, 10, 1200, .004, .030, start=0)
+
+    def scenario(self):
+        self.build_topology();self.build_traffic()
+        s = Scenario.model_validate(dict(name=self.profile.name, ned_name=self.profile.network,
+            nodes=self.nodes, links=self.links, flows=self.flows,
+            experiment=dict(duration=self.profile.duration, warmup=self.profile.warmup,seed=self.seed,record_link_occupancy=True)))
+        for link in s.links:
+            for ep in [link.a,link.b]:next(n for n in s.nodes if n.id==ep.node).ports[ep.port].vlans=[10]
+        end_station_queues(s)
+        # Preserve the existing small catalogue's explicit selection of both
+        # CBS variables on every end device, including inactive classes.
+        for node in s.nodes:
+            if node.kind=='device':
+                for port in node.ports:
+                    for queue in port.queues:queue.optimize=queue.shaper=='cbs'
+        switches=sum(n.kind=='switch' for n in s.nodes)
+        s.name=f'{PROFILES.index(self.profile)+1:02d} {self.profile.name} | {self.profile.groups} devices, {switches} switches, {len(s.flows)} flows'
+        return s
+
+
+STRESS_PROFILES = [
+    Profile('11-stress-chain.json', 'Stress chain: burst contention', 'StressChain', 8, 'stress_chain', .30, .06, 2411, 'Paired Class A/B bursts on 10 Mb/s access ports with tight deadlines.'),
+    Profile('12-stress-star.json', 'Stress star: synchronized bursts', 'StressStar', 9, 'stress_star', .30, .06, 2412, 'Synchronized senders contend at aggregation and receiver egress queues.'),
+    Profile('13-stress-ring.json', 'Stress ring: sustained class competition', 'StressRing', 10, 'stress_ring', .30, .06, 2413, 'Larger bursts and faster best-effort traffic compete with CBS reservations.'),
+    Profile('14-stress-tree.json', 'Stress tree: deep-path bursts', 'StressTree', 11, 'stress_tree', .30, .06, 2414, 'Longer paths, larger payloads and tight Class A/B deadlines.'),
+    Profile('15-stress-ladder.json', 'Stress ladder: high offered load', 'StressLadder', 12, 'stress_ladder', .30, .06, 2415, 'High-load 10 Mb/s access links and phase-aligned bursts across a ladder fabric.'),
+]
+
+# (A burst size, A payload, A period, A deadline,
+#  B burst size, B payload, B period, B deadline, BE period, BE deadline)
+STRESS_SETTINGS = {
+    'stress_chain': (8,256,.008,.005, 6,400,.010,.009, .004,.012),
+    'stress_star': (10,256,.009,.006, 8,400,.012,.010, .004,.012),
+    'stress_ring': (12,256,.010,.0075, 8,400,.010,.012, .004,.014),
+    'stress_tree': (12,320,.012,.008, 10,480,.014,.013, .004,.015),
+    'stress_ladder': (14,256,.012,.0085, 10,400,.012,.013, .004,.015),
+}
+
+
+class StressBuilder(SmallBuilder):
+    def build_topology(self):
+        original = self.profile
+        self.profile = next(p for p in SMALL_PROFILES if p.topology == original.topology.replace('stress_', 'small_'))
+        try:super().build_topology()
+        finally:self.profile = original
+        for link in self.links:
+            if link['a']['node'].startswith('Host') or link['b']['node'].startswith('Host'):
+                link['bitrate'] = 10e6
+
+    def build_traffic(self):
+        ab,ap,at,ad,bb,bp,bt,bd,et,ed = STRESS_SETTINGS[self.profile.topology]
+        count = self.profile.groups
+        for i in range(count):
+            source = f'Host{i:02d}'
+            offset = count//2-1 if self.profile.topology=='stress_chain' else count//2
+            target = f'Host{(i+offset)%count:02d}'
+            # A permutation of receivers prevents an intrinsically overloaded
+            # many-to-one sink; burst competition still occurs along the paths.
+            phase = 0 if self.profile.topology in ['stress_star','stress_ladder'] else (i%3)*.0003
+            self.flow(f'class_a_{i:02d}',source,[target],3,10,ap,at,ad,burst=ab,burst_period=at,start=phase)
+            self.flow(f'class_b_{i:02d}',source,[target],2,10,bp,bt,bd,burst=bb,burst_period=bt,start=phase)
+            self.flow(f'best_effort_{i:02d}',source,[target],0,10,1000,et,ed,start=phase)
+        if self.profile.topology=='stress_ring':
+            self.flow('ring_neighbor','Host04',['Host05'],3,10,256,.005,.0075,start=0)
+
+    def scenario(self):
+        s = super().scenario()
+        for node in s.nodes:
+            for port in node.ports:
+                for queue,capacity in zip(port.queues,[32,24,16]):queue.capacity=capacity
+        # Slow one transit link only if its nominal offered load in both
+        # directions leaves headroom. Access links are always slowed 10x.
+        result=compile_scenario(s)
+        load=defaultdict(float)
+        for item in result['loads']:load[item['node'],item['port']]+=item['bps']
+        trunks=[link for link in s.links if link.a.node.startswith('Sw') and link.b.node.startswith('Sw')]
+        candidates=[link for link in trunks if 0<max(load[link.a.node,link.a.port],load[link.b.node,link.b.port])<8.5e6]
+        if candidates:min(candidates,key=lambda link:max(load[link.a.node,link.a.port],load[link.b.node,link.b.port])).bitrate=10e6
+        return s
+
+
+# Five preserved large topologies, five compact models and five stress variants.
+PROFILES += SMALL_PROFILES + STRESS_PROFILES
 
 
 def describe(s, result):
@@ -255,10 +389,12 @@ def describe(s, result):
                 optimizer_variables=len(result['manifest']['variables']), warnings=len(result['diagnostics']))
 
 
-def generate(seed_base=None):
+def generate(seed_base=None, only_stress=False):
     for profile in PROFILES:
+        if only_stress and profile not in STRESS_PROFILES:continue
         seed = profile.seed if seed_base is None else seed_base + PROFILES.index(profile)
-        scenario = Builder(profile, seed).scenario()
+        builder = StressBuilder if profile.topology.startswith('stress_') else SmallBuilder if profile.topology.startswith('small_') else Builder
+        scenario = builder(profile, seed).scenario()
         result = compile_scenario(scenario)
         yield profile, scenario, result, describe(scenario, result)
 
@@ -267,9 +403,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Verify committed templates without writing')
     parser.add_argument('--seed-base', type=int, help='Regenerate frozen design inputs from another deterministic seed base')
+    parser.add_argument('--only-stress', action='store_true', help='Generate/check only templates 11–15, preserving existing models')
     args = parser.parse_args()
     mismatches = []
-    for profile, scenario, result, info in generate(args.seed_base):
+    for profile, scenario, result, info in generate(args.seed_base,args.only_stress):
         path = ROOT / 'scenarios' / profile.filename
         text = scenario.model_dump_json(indent=2) + '\n'
         if args.check:

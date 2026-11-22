@@ -30,8 +30,10 @@ def init(recover=False):
         db.execute('CREATE TABLE IF NOT EXISTS scenarios (id TEXT PRIMARY KEY, created REAL, body TEXT)')
         db.execute('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, created REAL, status TEXT, error TEXT, body TEXT)')
         db.execute('CREATE TABLE IF NOT EXISTS simulation_models (id TEXT PRIMARY KEY, name TEXT, name_key TEXT UNIQUE, created REAL, updated REAL, body TEXT)')
+        db.execute('CREATE TABLE IF NOT EXISTS deleted_simulation_models (id TEXT PRIMARY KEY, deleted REAL NOT NULL)')
         # Import legacy revisions without deleting them or collapsing equal names.
         for old in db.execute('SELECT * FROM scenarios ORDER BY created').fetchall():
+            if db.execute('SELECT id FROM deleted_simulation_models WHERE id=?',(old['id'],)).fetchone(): continue
             if db.execute('SELECT id FROM simulation_models WHERE id=?',(old['id'],)).fetchone(): continue
             body=json.loads(old['body']); base=body.get('name','Untitled simulation').strip() or 'Untitled simulation'
             name=base; suffix=2

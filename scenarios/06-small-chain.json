@@ -1,0 +1,1404 @@
+{
+  "schema_version": 4,
+  "ned_name": "SmallChain",
+  "name": "06 Small four-switch chain | 8 devices, 4 switches, 10 flows",
+  "nodes": [
+    {
+      "id": "Sw00",
+      "kind": "switch",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": 25.0,
+      "x": 250.0,
+      "y": 150.0
+    },
+    {
+      "id": "Sw01",
+      "kind": "switch",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": 12.0,
+      "x": 750.0,
+      "y": 150.0
+    },
+    {
+      "id": "Sw02",
+      "kind": "switch",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": 0.0,
+      "x": 1250.0,
+      "y": 150.0
+    },
+    {
+      "id": "Sw03",
+      "kind": "switch",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": false
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": 60.0,
+      "x": 1750.0,
+      "y": 150.0
+    },
+    {
+      "id": "Host00",
+      "kind": "device",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": true
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": true
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": 40.0,
+      "x": 100.0,
+      "y": 350.0
+    },
+    {
+      "id": "Host01",
+      "kind": "device",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": true
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": true
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": 40.0,
+      "x": 600.0,
+      "y": 350.0
+    },
+    {
+      "id": "Host02",
+      "kind": "device",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": true
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": true
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": -8.0,
+      "x": 1100.0,
+      "y": 350.0
+    },
+    {
+      "id": "Host03",
+      "kind": "device",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": true
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": true
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": 60.0,
+      "x": 1600.0,
+      "y": 350.0
+    },
+    {
+      "id": "Host04",
+      "kind": "device",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": true
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": true
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": 40.0,
+      "x": 270.0,
+      "y": 350.0
+    },
+    {
+      "id": "Host05",
+      "kind": "device",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": true
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": true
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": -55.0,
+      "x": 770.0,
+      "y": 350.0
+    },
+    {
+      "id": "Host06",
+      "kind": "device",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": true
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": true
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": -20.0,
+      "x": 1270.0,
+      "y": 350.0
+    },
+    {
+      "id": "Host07",
+      "kind": "device",
+      "ports": [
+        {
+          "index": 0,
+          "higher_queue_index_first": true,
+          "vlans": [
+            10
+          ],
+          "pcp_map": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "class_to_queue": [
+            0,
+            1,
+            2
+          ],
+          "queues": [
+            {
+              "shaper": "sp",
+              "capacity": 128,
+              "idle_slope": 20000000.0,
+              "optimize": false
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 15000000.0,
+              "optimize": true
+            },
+            {
+              "shaper": "cbs",
+              "capacity": 128,
+              "idle_slope": 80000000.0,
+              "optimize": true
+            }
+          ]
+        }
+      ],
+      "clock_drift_ppm": -20.0,
+      "x": 1770.0,
+      "y": 350.0
+    }
+  ],
+  "links": [
+    {
+      "id": "cable000",
+      "a": {
+        "node": "Sw00",
+        "port": 0
+      },
+      "b": {
+        "node": "Sw01",
+        "port": 0
+      },
+      "bitrate": 100000000.0,
+      "length_m": 50.0,
+      "delay": 2.5e-7
+    },
+    {
+      "id": "cable001",
+      "a": {
+        "node": "Sw01",
+        "port": 1
+      },
+      "b": {
+        "node": "Sw02",
+        "port": 0
+      },
+      "bitrate": 100000000.0,
+      "length_m": 35.0,
+      "delay": 1.75e-7
+    },
+    {
+      "id": "cable002",
+      "a": {
+        "node": "Sw02",
+        "port": 1
+      },
+      "b": {
+        "node": "Sw03",
+        "port": 0
+      },
+      "bitrate": 100000000.0,
+      "length_m": 5.0,
+      "delay": 2.5e-8
+    },
+    {
+      "id": "cable003",
+      "a": {
+        "node": "Host00",
+        "port": 0
+      },
+      "b": {
+        "node": "Sw00",
+        "port": 1
+      },
+      "bitrate": 100000000.0,
+      "length_m": 5.0,
+      "delay": 2.5e-8
+    },
+    {
+      "id": "cable004",
+      "a": {
+        "node": "Host01",
+        "port": 0
+      },
+      "b": {
+        "node": "Sw01",
+        "port": 2
+      },
+      "bitrate": 100000000.0,
+      "length_m": 10.0,
+      "delay": 5e-8
+    },
+    {
+      "id": "cable005",
+      "a": {
+        "node": "Host02",
+        "port": 0
+      },
+      "b": {
+        "node": "Sw02",
+        "port": 2
+      },
+      "bitrate": 100000000.0,
+      "length_m": 10.0,
+      "delay": 5e-8
+    },
+    {
+      "id": "cable006",
+      "a": {
+        "node": "Host03",
+        "port": 0
+      },
+      "b": {
+        "node": "Sw03",
+        "port": 1
+      },
+      "bitrate": 100000000.0,
+      "length_m": 5.0,
+      "delay": 2.5e-8
+    },
+    {
+      "id": "cable007",
+      "a": {
+        "node": "Host04",
+        "port": 0
+      },
+      "b": {
+        "node": "Sw00",
+        "port": 2
+      },
+      "bitrate": 100000000.0,
+      "length_m": 10.0,
+      "delay": 5e-8
+    },
+    {
+      "id": "cable008",
+      "a": {
+        "node": "Host05",
+        "port": 0
+      },
+      "b": {
+        "node": "Sw01",
+        "port": 3
+      },
+      "bitrate": 100000000.0,
+      "length_m": 5.0,
+      "delay": 2.5e-8
+    },
+    {
+      "id": "cable009",
+      "a": {
+        "node": "Host06",
+        "port": 0
+      },
+      "b": {
+        "node": "Sw02",
+        "port": 3
+      },
+      "bitrate": 100000000.0,
+      "length_m": 10.0,
+      "delay": 5e-8
+    },
+    {
+      "id": "cable010",
+      "a": {
+        "node": "Host07",
+        "port": 0
+      },
+      "b": {
+        "node": "Sw03",
+        "port": 2
+      },
+      "bitrate": 100000000.0,
+      "length_m": 5.0,
+      "delay": 2.5e-8
+    }
+  ],
+  "flows": [
+    {
+      "id": "flow_00",
+      "source": "Host00",
+      "destination": "",
+      "receivers": [
+        "Host04"
+      ],
+      "multicast_mac": null,
+      "routes": {},
+      "payload": 256,
+      "interval": 0.002,
+      "sending_mode": "periodic",
+      "burst_size": 1,
+      "burst_period": 0.012,
+      "clock_drift_ppm": 0.0,
+      "start": 0.0,
+      "vlan": 10,
+      "pcp": 3,
+      "deadline": 0.02
+    },
+    {
+      "id": "flow_01",
+      "source": "Host01",
+      "destination": "",
+      "receivers": [
+        "Host05"
+      ],
+      "multicast_mac": null,
+      "routes": {},
+      "payload": 800,
+      "interval": 0.012,
+      "sending_mode": "burst",
+      "burst_size": 3,
+      "burst_period": 0.012,
+      "clock_drift_ppm": 0.0,
+      "start": 0.0005,
+      "vlan": 10,
+      "pcp": 2,
+      "deadline": 0.02
+    },
+    {
+      "id": "flow_02",
+      "source": "Host02",
+      "destination": "",
+      "receivers": [
+        "Host06"
+      ],
+      "multicast_mac": null,
+      "routes": {},
+      "payload": 1200,
+      "interval": 0.005,
+      "sending_mode": "periodic",
+      "burst_size": 1,
+      "burst_period": 0.012,
+      "clock_drift_ppm": 0.0,
+      "start": 0.001,
+      "vlan": 10,
+      "pcp": 0,
+      "deadline": 0.02
+    },
+    {
+      "id": "flow_03",
+      "source": "Host03",
+      "destination": "",
+      "receivers": [
+        "Host07"
+      ],
+      "multicast_mac": null,
+      "routes": {},
+      "payload": 256,
+      "interval": 0.002,
+      "sending_mode": "periodic",
+      "burst_size": 1,
+      "burst_period": 0.012,
+      "clock_drift_ppm": 0.0,
+      "start": 0.0,
+      "vlan": 10,
+      "pcp": 3,
+      "deadline": 0.02
+    },
+    {
+      "id": "flow_04",
+      "source": "Host04",
+      "destination": "",
+      "receivers": [
+        "Host00"
+      ],
+      "multicast_mac": null,
+      "routes": {},
+      "payload": 800,
+      "interval": 0.012,
+      "sending_mode": "burst",
+      "burst_size": 3,
+      "burst_period": 0.012,
+      "clock_drift_ppm": 0.0,
+      "start": 0.0005,
+      "vlan": 10,
+      "pcp": 2,
+      "deadline": 0.02
+    },
+    {
+      "id": "flow_05",
+      "source": "Host05",
+      "destination": "",
+      "receivers": [
+        "Host01"
+      ],
+      "multicast_mac": null,
+      "routes": {},
+      "payload": 1200,
+      "interval": 0.005,
+      "sending_mode": "periodic",
+      "burst_size": 1,
+      "burst_period": 0.012,
+      "clock_drift_ppm": 0.0,
+      "start": 0.001,
+      "vlan": 10,
+      "pcp": 0,
+      "deadline": 0.02
+    },
+    {
+      "id": "flow_06",
+      "source": "Host06",
+      "destination": "",
+      "receivers": [
+        "Host02"
+      ],
+      "multicast_mac": null,
+      "routes": {},
+      "payload": 256,
+      "interval": 0.002,
+      "sending_mode": "periodic",
+      "burst_size": 1,
+      "burst_period": 0.012,
+      "clock_drift_ppm": 0.0,
+      "start": 0.0,
+      "vlan": 10,
+      "pcp": 3,
+      "deadline": 0.02
+    },
+    {
+      "id": "flow_07",
+      "source": "Host07",
+      "destination": "",
+      "receivers": [
+        "Host03"
+      ],
+      "multicast_mac": null,
+      "routes": {},
+      "payload": 800,
+      "interval": 0.012,
+      "sending_mode": "burst",
+      "burst_size": 3,
+      "burst_period": 0.012,
+      "clock_drift_ppm": 0.0,
+      "start": 0.0005,
+      "vlan": 10,
+      "pcp": 2,
+      "deadline": 0.02
+    },
+    {
+      "id": "host00_class_b",
+      "source": "Host00",
+      "destination": "",
+      "receivers": [
+        "Host07"
+      ],
+      "multicast_mac": null,
+      "routes": {},
+      "payload": 800,
+      "interval": 0.012,
+      "sending_mode": "burst",
+      "burst_size": 4,
+      "burst_period": 0.012,
+      "clock_drift_ppm": 0.0,
+      "start": 0.0,
+      "vlan": 10,
+      "pcp": 2,
+      "deadline": 0.02
+    },
+    {
+      "id": "host00_best_effort",
+      "source": "Host00",
+      "destination": "",
+      "receivers": [
+        "Host06"
+      ],
+      "multicast_mac": null,
+      "routes": {},
+      "payload": 1200,
+      "interval": 0.004,
+      "sending_mode": "periodic",
+      "burst_size": 1,
+      "burst_period": 0.004,
+      "clock_drift_ppm": 0.0,
+      "start": 0.0,
+      "vlan": 10,
+      "pcp": 0,
+      "deadline": 0.03
+    }
+  ],
+  "experiment": {
+    "record_confirmed_drops": false,
+    "record_link_occupancy": true,
+    "duration": 0.12,
+    "warmup": 0.01,
+    "seed": 2406
+  }
+}

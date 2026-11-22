@@ -80,8 +80,11 @@ def scenarios():
 def validate_draft():
     return jsonify(Scenario.model_validate(request.json).model_dump())
 
-@app.route('/api/scenarios/<id>',methods=['GET','PUT'])
+@app.route('/api/scenarios/<id>',methods=['GET','PUT','DELETE'])
 def simulation(id):
+    if request.method=='DELETE':
+        storage.delete_model(id)
+        return jsonify(id=id,status='deleted')
     if request.method=='GET': return jsonify(storage.get_model(id))
     return jsonify(storage.save_model(Scenario.model_validate(request.json),id))
 

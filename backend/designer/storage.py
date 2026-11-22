@@ -40,3 +40,11 @@ def save_model(s: Scenario, id=None):
         else:
             db.execute('UPDATE simulation_models SET name=?,name_key=?,updated=?,body=? WHERE id=?',(name,name.casefold(),now,s.model_dump_json(),id))
     return get_model(id)
+
+
+def delete_model(id):
+    """Delete the editable model only; snapshots and legacy history survive."""
+    with runner.connect() as db:
+        if not db.execute('SELECT id FROM simulation_models WHERE id=?',(id,)).fetchone():raise KeyError(id)
+        db.execute('INSERT OR REPLACE INTO deleted_simulation_models VALUES (?,?)',(id,time.time()))
+        db.execute('DELETE FROM simulation_models WHERE id=?',(id,))

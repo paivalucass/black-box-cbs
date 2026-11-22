@@ -22,9 +22,10 @@ def test_template_menu_contains_only_the_new_research_families(tmp_path,monkeypa
     from designer.api import app
     runner.init();client=app.test_client()
     templates=client.get('/api/templates').json
-    assert len(templates)==5
+    assert len(templates)==15
     assert {s['ned_name'] for s in templates}=={p.network for p in PROFILES}
-    assert min(len(s['flows']) for s in templates)>=198
+    assert sum(len(s['flows'])>=198 for s in templates)==5
+    assert sum(len(s['flows'])<=14 for s in templates)==5
     # The largest real model fits the public API's request limit and compiles there.
     largest=max(templates,key=lambda s:len(s['flows']))
     response=client.post('/api/compile',json=largest)
@@ -43,6 +44,18 @@ def test_generated_files_are_reproducible_and_match_committed_templates(catalogu
 
 def test_each_family_has_diverse_sources_classes_bursts_and_multicast(catalogue):
     for profile,s,result,info in catalogue:
+        if profile.topology.startswith('stress_'):
+            assert 8<=info['devices']<=12 and 4<=info['switches']<=8
+            assert 24<=info['flows']<=36
+            assert info['optimizer_variables']==2*info['devices']
+            continue
+        if profile.topology.startswith('small_'):
+            assert 8<=info['devices']<=12 and 4<=info['switches']<=8
+            assert 10<=info['flows']<=14 and info['burst_flows']>=4
+            assert info['optimizer_variables']==2*info['devices']
+            assert {f.pcp for f in s.flows}=={0,2,3}
+            assert {f.vlan for f in s.flows}=={10}
+            continue
         assert info['devices']>=48 and info['switches']>=12
         assert len(s.flows)>=4*info['devices']
         assert info['burst_flows']>=.3*len(s.flows)
@@ -57,28 +70,54 @@ def test_each_family_has_diverse_sources_classes_bursts_and_multicast(catalogue)
         assert all(len(n.ports)==1 for n in s.nodes if n.kind=='device')
 
 
-def test_every_physical_link_carries_resolved_traffic_and_only_active_cbs_is_optimized(catalogue):
+def test_every_physical_link_carries_traffic_and_selected_cbs_is_on_devices(catalogue):
     for profile,s,result,info in catalogue:
         assert info['active_links']==info['links']
         nodes={n.id:n for n in s.nodes}
         active={f'{l["node"]}/{l["port"]}/{l["queue"]}' for l in result['loads']
                 if nodes[l['node']].ports[l['port']].queues[l['queue']].shaper=='cbs'}
-        assert {v['key'] for v in result['manifest']['variables']}==active
-        assert len(active)>=80
+        selected={v['key'] for v in result['manifest']['variables']}
+        if profile.topology.startswith('small_'):
+            expected={f'{n.id}/{p.index}/{i}' for n in s.nodes if n.kind=='device' for p in n.ports for i,q in enumerate(p.queues) if q.shaper=='cbs'}
+            assert selected==expected and active<=selected
+        else:assert selected==active
+        assert len(active)>=7
         for n in s.nodes:
             for p in n.ports:
-                assert len(p.queues)==8 and p.pcp_map==list(range(8)) and p.class_to_queue==list(range(8))
+                assert len(p.queues)==3 and p.pcp_map==[0,0,1,2,2,2,2,2] and p.class_to_queue==[0,1,2]
                 assert p.higher_queue_index_first
                 assert all(q.capacity>0 for q in p.queues)
-                if n.kind=='device':assert all(q.shaper=='sp' for q in p.queues)
+                if n.kind=='device':
+                    assert [q.shaper for q in p.queues]==['sp','cbs','cbs']
+                    assert p.queues[1].idle_slope+p.queues[2].idle_slope<=.950000001*next(l.bitrate for l in s.links if (l.a.node,l.a.port)==(n.id,p.index) or (l.b.node,l.b.port)==(n.id,p.index))
+                else:assert all(q.shaper=='sp' and not q.optimize for q in p.queues)
+        assert all(nodes[v['key'].split('/')[0]].kind=='device' for v in result['manifest']['variables'])
+        ini=result['files']['omnetpp.ini']
+        for n in s.nodes:
+            for port in n.ports:
+                base=f'*.{n.id}.eth[{port.index}].macLayer.queue'
+                if n.kind=='switch':
+                    assert base+'.transmissionSelectionAlgorithm' not in ini
+                    assert base+'.typename = "PriorityQueue"' in ini
+                else:
+                    assert base+'.numTrafficClasses = 3' in ini
+                    assert base+'.transmissionSelectionAlgorithm[1].typename = "Ieee8021qCreditBasedShaper"' in ini
+                    assert base+'.transmissionSelectionAlgorithm[2].typename = "Ieee8021qCreditBasedShaper"' in ini
+                    assert base+'.transmissionSelectionAlgorithm[0].typename' not in ini
 
 
 def test_routed_networks_and_overload_cases_are_distinct(catalogue):
     by_topology={p.topology:(s,result,info) for p,s,result,info in catalogue}
     for kind,(s,result,info) in by_topology.items():
-        if kind=='cascade':
+        if kind.startswith('stress_'):
+            assert result['diagnostics'] # Class B starts under-reserved, but the shared budget leaves room to repair it.
+            assert .5<info['max_port_offered_ratio']<.85
+        elif kind.startswith('small_'):
+            assert not result['diagnostics']
+            assert info['expected_source_packets']<1000
+        elif kind=='cascade':
             assert info['max_hops']>=9
-            assert result['diagnostics'] # Deliberate reservation stress, not an invalid model.
+            assert info['max_port_offered_ratio']>1 # Physical bottleneck retained; switches have no CBS reservations.
             transit=[l for l in s.links if l.a.node.startswith('Transit') and l.b.node.startswith('Transit')]
             assert sum(l.bitrate==100e6 for l in transit)==2
         else:

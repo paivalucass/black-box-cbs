@@ -91,7 +91,7 @@ Do not create all these directories as empty scaffolding. Introduce them as work
 
 Use a tabbed scenario workspace with a black background and readable 17px controls and labels. Keep the Experiment, Topology, Nodes & queues, Links, Traffic, Features, Generated files, Runs and Results buttons as tabs. Only the active section appears, and configuration state persists when switching tabs.
 
-1. **Create:** start empty or from the automotive zonal, industrial production, backbone ring, leaf–spine or cascaded-bottleneck research templates. Save a name and description. See [the catalogue](research-templates.md) for their workloads and deterministic generator.
+1. **Create:** start empty or from the automotive zonal, industrial production, backbone ring, leaf–spine or cascaded-bottleneck research templates, or the five small chain/star/ring/tree/ladder models. Save a name and description. See [the catalogue](research-templates.md) for their workloads and deterministic generator.
 2. **Wire:** add TSN end devices and switches; connect explicit numbered ports; edit link rate and propagation delay. Dragging a node affects layout only.
 3. **Define traffic:** add named flows between end devices; configure payload, timing, VLAN, PCP and deadlines. Highlight each flow's resolved path.
 4. **Configure ports:** edit ingress policies and egress traffic classes, capacities, schedulers and shapers. Show how each PCP maps to a queue on each traversed port.

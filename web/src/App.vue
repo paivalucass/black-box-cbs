@@ -159,7 +159,7 @@ async function copyCommand(){
 }
 async function save(asCopy=false){
  const saved=await api('scenarios'+(!asCopy&&chosenRevision.value?'/'+chosenRevision.value:''),scenario.value,!asCopy&&chosenRevision.value?'PUT':'POST')
- revisions.value=await api('scenarios');chosenRevision.value=saved.id
+ revisions.value=await api('scenarios');chosenRevision.value=saved.id;libraryId.value=saved.id
  localStorage.setItem('tsn-saved-id',saved.id)
  message.value='Saved simulation “'+saved.name+'”.'
 }
@@ -175,6 +175,15 @@ function openSimulation(){
  const saved=revisions.value.find(r=>r.id===libraryId.value);if(!saved)return
  restore(saved.scenario);chosenRevision.value=saved.id
  localStorage.setItem('tsn-saved-id',saved.id);message.value='Opened “'+saved.name+'”.'
+}
+async function deleteSimulation(){
+ const saved=revisions.value.find(r=>r.id===libraryId.value);if(!saved)return
+ if(!window.confirm('Delete saved simulation “'+saved.name+'”? Existing campaign snapshots and simulation results will be kept.'))return
+ await api('scenarios/'+saved.id,{},'DELETE')
+ if(chosenRevision.value===saved.id){chosenRevision.value='';localStorage.removeItem('tsn-saved-id')}
+ if(runModelId.value===saved.id)runModelId.value='draft'
+ libraryId.value='';await refreshModels()
+ message.value='Deleted saved simulation “'+saved.name+'”. Existing campaigns and results are preserved.'
 }
 async function recoverResults(){await api('jobs/'+job.value.id+'/extract',{});job.value=await api('jobs/'+job.value.id);await refresh()}
 async function selectNode(id:string){selected.value=id;openNodes.value.add(id);activeTab.value='build';activeBuildTab.value='topology';await nextTick();document.getElementById('node-'+id)?.scrollIntoView({behavior:'smooth',block:'start'})}
@@ -245,7 +254,7 @@ onUnmounted(()=>clearInterval(timer))
    <p class="muted">{{chosenRevision ? 'Editing a saved simulation. Save updates this simulation; change the name and use Save as copy to create another.' : 'New simulation. Choose a name and save it independently of any template.'}} Draft configurations can be saved before they are ready to run.</p>
    <div class="library-grid">
     <div><label>Start from a template<select v-model="chosenTemplate"><option v-for="(t,i) in templates" :key="i" :value="String(i)">{{t.name}}</option></select></label><button :disabled="!templates.length" @click="loadTemplate">Load template</button></div>
-    <div><label>Saved simulations<select v-model="libraryId"><option value="">Choose a simulation</option><option v-for="r in revisions" :key="r.id" :value="r.id">{{r.name}}</option></select></label><button :disabled="!libraryId" @click="openSimulation">Open simulation</button></div>
+    <div><label>Saved simulations<select v-model="libraryId"><option value="">Choose a simulation</option><option v-for="r in revisions" :key="r.id" :value="r.id">{{r.name}}</option></select></label><div class="actions"><button :disabled="busy||!libraryId" @click="openSimulation">Open simulation</button><button :disabled="busy||!libraryId" @click="action(deleteSimulation)">Delete saved simulation</button></div></div>
    </div>
    <div class="actions"><button @click="jsonExport">Export configuration JSON</button><label class="button file-button">Import configuration JSON<input type="file" accept=".json" hidden @change="importFile"></label></div>
   </section>

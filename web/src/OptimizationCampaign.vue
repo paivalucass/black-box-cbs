@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import EChart from './EChart.vue'
+import MultiSelectDropdown from './MultiSelectDropdown.vue'
 const props=defineProps<{analysis?:boolean;theme:string}>()
 const emit=defineEmits<{openRun:[id:string]}>()
 const models=ref<any[]>([]),campaigns=ref<any[]>([]),selected=ref(''),detail=ref<any>(),records=ref<any[]>([]),error=ref(''),busy=ref(false),preview=ref<any>(),offset=ref(0)
@@ -37,10 +38,12 @@ const totals=computed(()=>preview.value?Object.values(preview.value.estimates).r
  <section v-if="!analysis" class="panel">
   <h2>Create optimization campaign</h2>
   <p>All six algorithms tune selected CBS idleSlopes against frozen saved models. Deadlines apply to every flow/receiver; feasible candidates are ranked by mean latency.</p>
-  <div class="grid"><label>Campaign name<input v-model="spec.name"></label><label>Candidate budget<input title="Maximum candidate CBS configurations per algorithm, scenario and optimizer repetition; initialization counts toward this budget." type="number" min="1" v-model.number="spec.budget"></label><label>Optimizer repetitions<input title="Independent optimization searches with different optimizer seeds, keeping the scenario and search-seed schedule fixed." type="number" min="1" v-model.number="spec.repetitions"></label><label>Optimizer seed base<input type="number" v-model.number="spec.optimizer_seed"></label><label>Search seeds (comma separated)<input title="Run each candidate once per listed simulator seed and combine the feedback." v-model="search"></label><label>Held-out validation seeds<input title="Evaluate only the final search winner on these independent seeds; their results never update the optimizer." v-model="validation"></label><label>Per-port CBS reservation fraction<input type="number" step=".01" v-model.number="spec.cap"></label><label>Queue lower idleSlope fraction<input title="Minimum idleSlope divided by the output link rate; 0.001 means 0.1% of link bandwidth." type="number" step=".001" v-model.number="spec.lower"></label><label>Queue upper idleSlope fraction<input title="Maximum idleSlope divided by link rate. The shared per-port reservation cap still applies." type="number" step=".01" v-model.number="spec.upper"></label></div>
-  <label>Result retention<select v-model="spec.retention"><option value="summary">Summary — metrics and latency histograms only (recommended)</option><option value="full">Full — retain raw results and packet traces for debugging</option></select></label><p class="muted">Summary mode disables per-link packet recording and removes .vec, .sca, .vci, exported vectors and drop-event files only after successful metric extraction. Failed runs retain evidence. Simulation duration comes from each saved model.</p>
-  <h3>Saved simulation models</h3><p v-if="!models.length">Save a simulation in Experiment first.</p><label v-for="m in models" :key="m.id"><input type="checkbox" :value="m.id" v-model="spec.scenario_ids"> {{m.name}}</label>
-  <h3>Algorithms</h3><label v-for="(name,id) in algorithmNames" :key="id"><input type="checkbox" :value="id" v-model="spec.algorithms"> {{name}}</label>
+  <div class="campaign-parameters"><label>Campaign name<input v-model="spec.name"></label><label>Candidate budget<input title="Maximum candidate CBS configurations per algorithm, scenario and optimizer repetition; initialization counts toward this budget." type="number" min="1" v-model.number="spec.budget"></label><label>Optimizer repetitions<input title="Independent optimization searches with different optimizer seeds, keeping the scenario and search-seed schedule fixed." type="number" min="1" v-model.number="spec.repetitions"></label><label>Optimizer seed base<input type="number" v-model.number="spec.optimizer_seed"></label><label>Search seeds (comma separated)<input title="Run each candidate once per listed simulator seed and combine the feedback." v-model="search"></label><label>Held-out validation seeds<input title="Evaluate only the final search winner on these independent seeds; their results never update the optimizer." v-model="validation"></label><label>Per-port CBS reservation fraction<input type="number" step=".01" v-model.number="spec.cap"></label><label>Queue lower idleSlope fraction<input title="Minimum idleSlope divided by the output link rate; 0.001 means 0.1% of link bandwidth." type="number" step=".001" v-model.number="spec.lower"></label><label>Queue upper idleSlope fraction<input title="Maximum idleSlope divided by link rate. The shared per-port reservation cap still applies." type="number" step=".01" v-model.number="spec.upper"></label></div>
+  <label class="campaign-retention">Result retention<select v-model="spec.retention"><option value="summary">Summary — metrics and latency histograms only (recommended)</option><option value="full">Full — retain raw results and packet traces for debugging</option></select></label><p class="muted">Summary mode disables per-link packet recording and removes .vec, .sca, .vci, exported vectors and drop-event files only after successful metric extraction. Failed runs retain evidence. Simulation duration comes from each saved model.</p>
+  <div class="campaign-selections">
+   <MultiSelectDropdown id="campaign-models" label="Saved simulation models" v-model="spec.scenario_ids" :options="models.map(m=>({value:m.id,label:m.name}))" placeholder="Choose simulations" empty-message="Save a simulation in Experiment first."/>
+   <MultiSelectDropdown id="campaign-algorithms" label="Algorithms" v-model="spec.algorithms" :options="Object.entries(algorithmNames).map(([value,label])=>({value,label}))" placeholder="Choose algorithms"/>
+  </div>
   <details><summary>Advanced algorithm settings</summary><label>JSON keyed by algorithm ID<textarea v-model="options" rows="5"/></label><p>Effective parameters and library versions are retained in the campaign artifacts.</p></details>
   <div class="actions"><button :disabled="busy" @click="action(prepare)">Preview campaign</button><button :disabled="busy||!preview" @click="action(create)">Create frozen campaign</button></div>
   <div v-if="preview"><h3>Estimated maximum: {{totals}} simulation calls</h3><p>{{preview.seed_note}}</p><table><thead><tr><th>Simulation</th><th>Variables</th><th>Flows</th><th>Max hops</th><th>Duration / warm-up (s)</th></tr></thead><tbody><tr v-for="s in preview.scenarios"><td>{{s.scenario.name}}</td><td>{{s.complexity.variables}}</td><td>{{s.complexity.flows}}</td><td>{{s.complexity.max_hops}}</td><td>{{s.scenario.experiment.duration}} / {{s.scenario.experiment.warmup}}</td></tr></tbody></table></div>
@@ -56,3 +59,25 @@ const totals=computed(()=>preview.value?Object.values(preview.value.estimates).r
  <h3>Evaluation records</h3><div class="actions"><button :disabled="offset===0||busy" @click="action(async()=>{offset=Math.max(0,offset-100);await refresh()})">Previous 100</button><button :disabled="records.length<100||busy" @click="action(async()=>{offset+=100;await refresh()})">Next 100</button></div><table><thead><tr><th>Trial</th><th>Phase / candidate / seed</th><th>State</th><th>Feasible</th><th>Mean latency (ms)</th><th>Simulation</th></tr></thead><tbody><tr v-for="e in records" :key="e.id"><td>{{e.trial}}</td><td>{{e.phase}} / {{e.step+1}} / {{e.seed}}</td><td>{{e.body.status}}</td><td>{{e.body.objective?.feasible??'—'}}</td><td>{{e.body.objective?.latency_seconds==null?'—':(e.body.objective.latency_seconds*1000).toFixed(4)}}</td><td><button v-if="e.job" @click="emit('openRun',e.job)">{{e.job.slice(0,8)}}</button></td></tr></tbody></table>
  </template></section>
 </template>
+
+<style scoped>
+.campaign-parameters {
+ display:grid;
+ grid-template-columns:repeat(3,minmax(0,1fr));
+ gap:12px 20px;
+ max-width:960px;
+ margin-bottom:16px;
+}
+.campaign-parameters > label {min-width:0;margin:0;}
+.campaign-retention {max-width:640px;}
+.campaign-selections {
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ gap:16px 20px;
+ max-width:960px;
+ margin:20px 0;
+}
+.campaign-selections > * {min-width:0;}
+@media(max-width:1100px){.campaign-parameters{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:700px){.campaign-parameters,.campaign-selections{grid-template-columns:minmax(0,1fr);}}
+</style>

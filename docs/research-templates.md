@@ -1,73 +1,76 @@
 # Research network templates
 
-The Experiment template dropdown contains five complex Ethernet/TSN scenarios. Load one, enter your simulation name, and save it as an independent model. Every value remains editable in Build Simulation. Reload the page after updating the repository to fetch the new catalogue; previously saved simulations and run snapshots are preserved.
+The template menu contains fifteen models: five preserved large topologies, five small models and five constrained stress variants. See [stress profiles 11–15](stress-templates.md) for the additional burst, deadline and bandwidth settings. The table below lists the original ten models. All fifteen place CBS only on end-device egress ports. Switches have strict-priority queues without CBS. Load a template and save a new named simulation to use these settings; existing saved models, historical runs and the supplied automotive reference are not migrated.
 
 ## Catalogue
 
-Device counts exclude switches. Flows count sources; multicast flows have multiple receiver paths.
+End-device counts exclude switches. Flows count source streams, not multicast receiver paths.
 
-| Template | Devices | Switches | Links | Flows | Burst flows | Multicast flows | Longest path |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Automotive zonal mesh | 48 | 12 | 69 | 198 | 72 | 23 | 7 hops |
-| Industrial production network | 56 | 14 | 81 | 231 | 84 | 28 | 7 hops |
-| Redundant backbone ring | 64 | 16 | 92 | 264 | 96 | 31 | 6 hops |
-| Leaf–spine compute fabric | 96 | 16 | 144 | 396 | 144 | 46 | 4 hops |
-| Cascaded CBS bottlenecks | 48 | 12 | 59 | 198 | 72 | 23 | 9 hops |
+| Template | End devices | Switches | Links | Flows | Burst flows | CBS optimization variables |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 01 Automotive zonal mesh | 48 | 12 | 69 | 198 | 72 | 72 |
+| 02 Industrial production | 56 | 14 | 81 | 231 | 84 | 84 |
+| 03 Redundant backbone ring | 64 | 16 | 92 | 264 | 96 | 96 |
+| 04 Leaf–spine compute fabric | 96 | 16 | 144 | 396 | 144 | 144 |
+| 05 Cascaded bottlenecks | 48 | 12 | 59 | 198 | 72 | 72 |
+| 06 Small four-switch chain | 8 | 4 | 11 | 10 | 4 | 16 |
+| 07 Small aggregation star | 9 | 5 | 13 | 11 | 4 | 18 |
+| 08 Small six-switch ring | 10 | 6 | 16 | 13 | 4 | 20 |
+| 09 Small seven-switch tree | 11 | 7 | 17 | 13 | 5 | 22 |
+| 10 Small eight-switch ladder | 12 | 8 | 22 | 14 | 5 | 24 |
 
-- **Automotive zonal mesh:** six access zones, four distribution switches and two core switches. VLAN-selected uplinks carry competing sensor bursts, safety commands and telemetry. Access links are 100 Mb/s or 1 Gb/s; core links are 10 Gb/s.
-- **Industrial production:** seven cells, four distribution switches and a three-switch core. Control commands, sensor data, multicast heartbeats and maintenance traffic cross multiple aggregation levels. The role names are generic workload labels, not a model of a particular factory.
-- **Backbone ring:** eight access sites and eight backbone switches connected by a ring with four opposite-site chords. All ring/chord links carry configured traffic. Redundancy is physical: these templates do not implement failure recovery or FRER.
-- **Leaf–spine fabric:** twelve leaves connect to all four spines. Each VLAN uses a different spine, ensuring all 48 leaf–spine links carry traffic. Many-to-one bursts create contention at collector egress ports.
-- **Cascaded bottlenecks:** six access cells feed a six-switch transit chain with two 100 Mb/s links between 1 Gb/s segments. Reduced CBS reservations and finite buffers deliberately create an overload experiment. Eight compiler reservation warnings are expected; measured losses and delays require running the simulation.
+The small networks use 100 Mb/s links and VLAN 10, with sparse periodic and burst traffic. Every end device sends at least one stream. Host00 generates competing Class A, Class B and best-effort streams to exercise all three of its output queues. One additional neighboring flow exercises the otherwise-unused ring edge. Static route validation confirms that every physical link in all ten templates carries configured traffic. Physical cycles use loop-free static forwarding, not flooding or failure-recovery protocols.
 
-Static route validation confirms that every physical link carries at least one configured receiver path. Paths are chosen automatically by shortest hop count within admitted VLANs. Physical cycles use static forwarding for configured streams rather than flooding or a spanning-tree protocol.
+The five large topologies preserve their devices, links, VLAN admission, flows, phases, payloads, cable lengths and clock drift. Automotive and industrial backbones use 10 Gb/s core links; ring and fabric trunks use 1 Gb/s links. Cascaded bottlenecks retain two 100 Mb/s transit links among 1 Gb/s trunks. The queue placement and traffic-class mapping changed throughout these templates, so new timing results are not directly equivalent to the former switch-CBS profile.
 
-## Traffic and queue settings
+## Queue and PCP policy
 
-Each group has eight end devices with camera, lidar, radar, controller, actuator, compute, logger and gateway roles. Every device generates four independent streams: role-specific data, status, diagnostic bursts and a heartbeat. Each group also contributes a synchronized bulk burst to one shared compute collector.
+Every end-device output port has exactly three queues:
 
-Examples include 24-packet camera bursts every 4 ms, 20-packet lidar bursts every 5 ms, 80-byte commands every 0.5 ms, and background diagnostic/logging bursts. Normal collector bursts contain 33–67 packets every 10 ms, depending on network size. The cascaded case uses slower sensor cadences and 24-packet collector bursts every 40 ms. Collector burst sources share a 40 ms start offset; other streams use staggered phases. Periodic and burst traffic continues until simulation end.
+| Queue index / class | Traffic | Shaper | Initial idleSlope |
+| --- | --- | --- | --- |
+| 2 / Class A | PCP 3–7 | CBS | 80% of port link rate |
+| 1 / Class B | PCP 2 | CBS | 15% of port link rate |
+| 0 / Best effort | PCP 0–1 | Strict priority, no CBS | Not applicable |
 
-All eight PCP values and four VLANs are exercised: VLAN 10 for control/heartbeats, 20 for status/services, 30 for sensor/bulk data, and 40 for diagnostics/logs. Payloads span 80–1400 bytes. Selected sensor, command and heartbeat flows are multicast. Node clock drift is fixed per node, sampled from −55 to +60 ppm, with both signs present in every template.
+The PCP→class mapping is `[0, 0, 1, 2, 2, 2, 2, 2]`; class→queue is `[0, 1, 2]`. Higher queue indices retain higher priority. Initial CBS reservations sum to 95% per device port. In templates 01–10, each queue buffers 128 packets; the stress variants use smaller 16/24/32-packet buffers. In the large templates, only CBS queues carrying configured traffic are marked for optimization; the small templates select both CBS queues on every device, preserving their saved settings. In the large models, inactive CBS queues retain their fixed reservation. Consequently a port with only one optimized queue still accounts for the other queue's fixed reservation in campaign bounds.
 
-Each port has eight queues and eight traffic classes. PCP, class and queue indices map directly; queue 7 has the highest priority. Device queues use strict priority. Switch queues 4, 5 and 6 use CBS, with idleSlope set to 65%, 20% and 10% of that port's link rate respectively. Other queues use strict priority. Only CBS queues carrying traffic are exposed as optimizer variables, producing 84–132 variables per scenario.
+Switch ports use the same three-class mapping and three queues, all strict priority, with no CBS shaper or selected optimization variables. All emitted CBS idleSlope parameters belong to end devices. This profile is a catalogue choice; the general editor/compiler and legacy regression/reference models continue to support their existing configurations.
 
-The cascaded case reduces those reservations to 10%, 12% and 10% on 100 Mb/s switch ports. Queue capacities are finite packet buffers: normally 48–256 packets by class, reduced to 24–128 on those stressed ports. Cable lengths are stored in the model and the compiler derives propagation delay.
+Large models retain all eight PCP values and VLANs 10/20/30/40. Their source streams include sensor bursts, safety commands, status, diagnostics, heartbeats and synchronized bulk fan-in. Clock drift remains fixed per node. Small models use PCP 3, 2 and 0 explicitly for A, B and best effort, with 256–1200-byte payloads, three/four-message bursts, and modest periodic traffic. There is no per-flow stop or drain interval.
 
-## Load and recording horizon
+## Duration and nominal load
 
-| Template | Duration | Warm-up | Seed | Estimated source packets | Busiest port nominal load |
+| Model | Duration | Warm-up | Design seed | Estimated source packets | Maximum nominal port load |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Automotive | 160 ms | 20 ms | 2401 | 25,308 | 81.3% |
 | Industrial | 200 ms | 20 ms | 2402 | 36,102 | 73.6% |
 | Ring | 180 ms | 20 ms | 2403 | 36,242 | 69.1% |
 | Leaf–spine | 120 ms | 12 ms | 2404 | 33,805 | 68.5% |
 | Cascaded | 200 ms | 20 ms | 2405 | 16,926 | 117.0% |
+| Small chain | 120 ms | 10 ms | 2406 | 395 | 5.9% |
+| Small star | 120 ms | 10 ms | 2407 | 413 | 5.9% |
+| Small ring | 120 ms | 10 ms | 2408 | 498 | 6.4% |
+| Small tree | 120 ms | 10 ms | 2409 | 508 | 9.0% |
+| Small ladder | 120 ms | 10 ms | 2410 | 534 | 11.6% |
 
-These are configuration-derived estimates, not measured results. Source estimates include configured cadence and clock drift, before warm-up filtering; simulator time rounding can affect boundary counts. Nominal port load comes from the compiler's offered-load calculation and multicast routes. Four baselines pass its average queue-reservation checks without warnings. Average checks do not guarantee bounded latency or zero loss under synchronized bursts, strict-priority interference or finite buffers.
+These are configuration-derived estimates, not measured results or latency/loss guarantees. The cascaded case still overloads a physical port on average. Its previous CBS-reservation warnings no longer apply because transit switches no longer have CBS; the compiler's per-queue load warnings are not a check of aggregate port load.
 
-Short default horizons keep detailed per-link occupancy recording manageable. Link recording is enabled in all templates; extend the duration and warm-up in Experiment for longer evaluations. The roughly 17,000–36,000 source packets can produce substantially more records across hops and multicast branches. Packets still queued or in flight at the simulation end remain missing at the horizon; there is no traffic drain period.
+All templates enable link recording for manual analysis. Campaign Summary retention overrides this to disable packet timelines, and removes raw results after successful extraction. Short defaults keep pilot runs manageable; extend duration and warm-up in a saved simulation for longer studies. Small models are intentionally lightly loaded and are intended for functional checks before stress studies.
 
-Schema validation, routing, load checks, API compilation and NED syntax checks cover the catalogue. Native execution is a separate host acceptance check:
+## Regenerate and verify
 
-```bash
-TSN_NATIVE_TESTS=1 PYTHONPATH=backend python3 -m pytest -q -k complex_research_native_execution
-```
-
-Run this in a working OMNeT++/INET `opp_env` environment. Native simulation could not be verified in the implementation sandbox because its Git/flake context prevents fresh `opp_env` launches.
-
-## Regenerate reproducibly
-
-From `black-box-cbs/`, using Python with the project's dependencies installed:
+From `black-box-cbs/`, with Python dependencies installed:
 
 ```bash
-python3 scripts/generate_research_templates.py --check
 python3 scripts/generate_research_templates.py
+python3 scripts/generate_research_templates.py --check
 python3 scripts/generate_research_templates.py --seed-base 3000
+PYTHONPATH=backend python3 -m pytest -q tests/test_research_templates.py tests/test_native_compiler.py
 ```
 
-`--check` verifies committed JSON without writing. The default generator uses seeds 2401–2405; `--seed-base 3000` uses 3000–3004 and overwrites the five generated templates. The generator validates/compiles each scenario and prints its traffic, routing and load summary. It does not run Cmdenv or alter saved models.
+The default seeds are 2401–2415. `--seed-base 3000` uses 3000–3014 and regenerates all fifteen JSON files. `--check` verifies committed JSON without changing it. The generator compiles each model and prints counts, resolved-link use and nominal loads. It does not run Cmdenv or change saved simulations. Design seeds freeze traffic/cable/drift choices; changing only the simulator seed does not regenerate those choices.
 
-The design seed chooses fixed payloads, intervals, phases, cable lengths and clock drift, which are then stored in the JSON. Changing only the simulator seed in the GUI does not regenerate those frozen inputs. Use the generator with a different seed base to obtain a new deterministic workload realization, then save that model before comparing algorithms.
+Tests verify exact three-queue mappings, CBS placement only on devices, selected-variable placement, route use, API compilation, regeneration and native NED syntax. Native execution remains a host acceptance check in a working `opp_env` environment; the implementation sandbox cannot launch it because of its workspace Git/flake context.
 
-Small legacy scenarios remain in `tests/fixtures/legacy-scenarios/` for regression checks. The supplied 20-node automotive example is preserved in `scenarios/reference/sample-automotive.json` and can be imported manually; the original `sample.ini` and `sample.ned` are untouched. Neither the fixtures nor the reference appears in the template dropdown.
+Legacy small networks remain in `tests/fixtures/legacy-scenarios/`; the supplied automotive reference remains in `scenarios/reference/sample-automotive.json`. Neither appears in the template menu, and `sample.ini`/`sample.ned` are untouched.
