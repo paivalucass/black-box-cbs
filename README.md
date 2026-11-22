@@ -31,7 +31,7 @@ The simulation subprocess must have a working `opp_env` environment with the ins
 5. In **Run Simulation**, choose a saved simulation or **Current editor** from the dropdown, then run it. Saved selections use the latest saved model; Current editor includes unsaved changes. Running a saved model does not replace the editor draft. Inspect logs, cancel jobs and download artifacts here. Each run retains its own immutable configuration.
 6. In **Analysis**, select a completed run by simulation name, timestamp and run ID to view per-flow statistics, plots, timing components and CSV exports. Latency shows min/max/mean in milliseconds and an ECharts percentage histogram. Per link flow occupancy shows packet queueing, transmission and propagation intervals, by link direction and time window. The displayed configuration and artifacts belong to that selected run. See [analysis and recording](docs/analysis.md). **Analyse / Open in Analysis** shortcuts also appear in the run history. Failed extraction can still be recovered in Run Simulation without rerunning.
 
-Periodic and burst traffic continues from its start offset until simulation end; there is no per-flow Stop parameter. Compiler **3.3** follows the supplied sample using native INET modules. The template menu contains five larger research networks: automotive zonal mesh, industrial production, backbone ring, leaf–spine fabric and cascaded CBS bottlenecks. They have 48–96 end devices, 12–16 switches and 198–396 flows, with bursts, multicast, clock drift and mixed link speeds. See [the template catalogue](docs/research-templates.md) for workloads, reservations and regeneration. The Experiment tab also lets you name the generated NED network.
+Periodic and burst traffic continues from its start offset until simulation end; there is no per-flow Stop parameter. Compiler **3.4** follows the supplied sample using native INET modules. The template menu contains five larger research networks: automotive zonal mesh, industrial production, backbone ring, leaf–spine fabric and cascaded CBS bottlenecks. They have 48–96 end devices, 12–16 switches and 198–396 flows, with bursts, multicast, clock drift and mixed link speeds. See [the template catalogue](docs/research-templates.md) for workloads, reservations and regeneration. The Experiment tab also lets you name the generated NED network.
 
 New measurement-v3 runs report native flow elapsed time and timing breakdowns separately per receiver. Jitter is the signed difference of successive received cohort delays. Warm-up uses actual generation observations; equal-timestamp burst packets retain their multiplicity. Packets still queued or in transit at simulation end remain missing at the horizon. Deadlines not yet reached are reported separately and excluded from the deadline-miss ratio. Missing-at-horizon counts are not confirmed network drops, and duplicate/reordering counts are unavailable in native timing measurements. Historical v1/v2 archives retain their original definitions. See [the results pipeline](docs/results-pipeline.md) for attribution, formulas and limitations.
 
@@ -61,7 +61,7 @@ Use your virtual environment Python in these commands when dependencies are inst
 - `GET/POST /api/jobs`: list runs or submit `{ "scenario": ..., "candidates": {"sw0/2/1": 15000000} }`. Candidates may change only selected CBS port/classes. Response contains a job ID.
 - `GET /api/jobs/ID`: status, logs, command, frozen scenario and final metrics.
 - `GET /api/jobs/ID/events`: SSE state updates; the UI currently polls job details to retrieve logs.
-- `GET /api/jobs/ID/occupancy`: bounded per-link packet intervals for a selected simulation-time window. Requires a run recorded by compiler 3.3 with link recording enabled.
+- `GET /api/jobs/ID/occupancy`: bounded per-link packet intervals for a selected simulation-time window. Requires a run recorded by compiler 3.4 with link recording enabled.
 - `POST /api/jobs/ID/extract`: re-export existing native files to JSON and recalculate metrics for a finished failed/interrupted job. This uses the same processing path as a normal run and never restarts Cmdenv.
 - `POST /api/jobs/ID/cancel`, `GET /api/jobs/ID/artifacts`: process cancellation and artifact ZIP.
 
@@ -89,10 +89,14 @@ On a working host, complete acceptance by running the automotive zonal template,
 
 The implementation follows [the research implementation plan](docs/scenario-design-implementation-plan.md), updated to Vue and Cmdenv. The later feature profiles in that document are a roadmap, not claims of current support.
 
-Restart the Python backend after updating the compiler; new runs require **Ethernet compiler 3.3**. Existing run bundles are retained. Host-side runtime checks are optional in the regular suite:
+Restart the Python backend after updating the compiler; new runs require **Ethernet compiler 3.4**. Existing run bundles are retained. Host-side runtime checks are optional in the regular suite:
 
 ```bash
 TSN_NATIVE_TESTS=1 PYTHONPATH=backend python3 -m pytest -q -k native_execution
 ```
 
 Run this inside a working `opp_env` environment. It checks the two-switch regression, burst/drift generation, the supplied automotive multicast reference, and the new complex automotive scenario, including native result extraction and link occupancy. Small legacy scenarios live in `tests/fixtures/legacy-scenarios/`; the supplied reference is preserved in `scenarios/reference/`. Neither appears in the template menu. These runtime checks have not run successfully in the sandbox.
+
+## Optimization campaigns
+
+Phase 2 adds an **Optimization** sidebar section and **Analysis → Campaign comparisons**. Select saved models, compare BO/GA/CMA-ES/PSO/DE/Random Search under equal candidate budgets, and retain per-seed objectives, validation results and raw simulation artifacts. Install `requirements-optimization.txt` and build the passive drop observer before launching. See [campaign setup, objective and CLI/API usage](docs/optimization-campaigns.md).

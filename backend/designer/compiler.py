@@ -6,7 +6,7 @@ import re
 from collections import defaultdict, deque
 from .schema import Scenario, assign_ports
 
-COMPILER_VERSION='3.3'
+COMPILER_VERSION='3.4'
 NED_KEYWORDS=set('package import property module simple network channel moduleinterface channelinterface like extends parameters gates types submodules connections allowunconnected if for input output inout double int bool string object xml volatile const true false this parent typename default'.split())
 MEASURE='elapsedTime or queueingTime or processingTime or transmissionTime or propagationTime or delayingTime'
 
@@ -140,7 +140,8 @@ def resolve(s: Scenario):
         if load>budget:diagnostics.append(dict(object=n,field='load',message=f'eth{p} queue {q}: load exceeds service budget',severity='warning'))
     return dict(paths=routes,addresses=addresses,forwarding={n:[dict(address=a,vlan=v,interface=f'eth{p}') for a,v,p in sorted(rows)] for n,rows in fdb.items()},loads=[dict(node=n,port=p,queue=q,bps=v) for (n,p,q),v in sorted(loads.items())],diagnostics=diagnostics)
 
-def compile_scenario(s: Scenario,candidates=None):
+def compile_scenario(s: Scenario,candidates=None,recording_profile="full"):
+    if recording_profile not in ["full","optimization"]:raise ValueError("Unknown recording profile")
     s=s.model_copy(deep=True);assign_ports(s);variables=[];known=set()
     for n in s.nodes:
         for p in n.ports:
@@ -156,9 +157,12 @@ def compile_scenario(s: Scenario,candidates=None):
     resolved=resolve(s);name=s.ned_name;prefix='black_box_cbs.generated'
     semantic=s.model_dump();semantic.pop('name')
     for n in semantic['nodes']:n.pop('x');n.pop('y')
+    if recording_profile!='full':semantic['recording_profile']=recording_profile
     digest=hashlib.sha256(json.dumps(semantic,sort_keys=True).encode()).hexdigest()
     ned=[f'package {prefix};','import inet.networks.base.TsnNetworkBase;','import inet.node.tsn.TsnDevice;','import inet.node.tsn.TsnSwitch;','import inet.node.ethernet.*;',f'network {name} extends TsnNetworkBase','{','    parameters:','        double ethernetPropagationDelay @unit(s) = default(0s);','    submodules:']
     for n in sorted(s.nodes,key=lambda n:n.id):ned += [f'        {n.id}: Tsn'+('Device' if n.kind=='device' else 'Switch')+f' {{ numEthInterfaces = {len(n.ports)}; @display("p={n.x},{n.y}"); }}']
+    if s.experiment.record_confirmed_drops:
+        ned += ['        campaignDropObserver: black_box_cbs.CampaignDropObserver;']
     ned.append('    connections:')
     for l in sorted(s.links,key=lambda l:l.id):
         channel={1e8:'Eth100M',1e9:'Eth1G',1e10:'Eth10G'}.get(l.bitrate,'EthernetLink')
@@ -228,14 +232,22 @@ def compile_scenario(s: Scenario,candidates=None):
                 gap=f.burst_period if f.sending_mode=='burst' else f.interval
                 interval='inf s' if f.sending_mode=='once' else f'(seq("{f.id}") % {f.burst_size} == {f.burst_size-1} ? {gap}s : 0s)' if f.sending_mode=='burst' else f'{gap}s'
                 lines += [f'{b}.io.remoteAddress = "{addr}"',f'{b}.source.packetNameFormat = "{f.id}-%c"',f'{b}.source.packetLength = {f.payload}B',f'{b}.source.productionInterval = {interval}',f'{b}.source.initialProductionOffset = {f.start}s',f'{b}.source.clockModule = "^.^.clock"',f'{b}.tagger.typename = "PacketTagger"',f'{b}.tagger.encapsulationProtocols = ["ieee8021qctag"]',f'{b}.tagger.vlanId = {f.vlan}',f'{b}.tagger.pcp = {f.pcp}',f'{b}.measurementStarter.typename = "FlowMeasurementStarter"',f'{b}.measurementStarter.flowName = "{f.id}"',f'{b}.measurementStarter.measure = "{MEASURE + (" or packetEvent" if s.experiment.record_link_occupancy else "")}"']
+    if s.experiment.record_confirmed_drops:
+        sections['GENERAL'].append('*.campaignDropObserver.outputFile = "${resultdir}/queue-drops.jsonl"')
     sections['MEASUREMENTS']=['**.vector-recording = true','**.scalar-recording = true','**.measurementRecorder.bitElapsedTimePerRegion.result-recording-modes = +vector','**.busy.result-recording-modes = +vector','**.macLayer.queue.queue[*].queueLength:vector.vector-recording = true']
     for stat in ['queueingTime','queueBitLength','incomingPacketLengths','outgoingPacketLengths','dataRate','incomingDataRate','outgoingDataRate','gateState','guardBandState']:
         sections['MEASUREMENTS'].append(f'**.{stat}:vector.vector-recording = false')
+    if recording_profile=='optimization':
+        # First matching assignment wins: suppress bulk port/queue vectors before
+        # the global recording defaults, preserving required app observations.
+        sections['MEASUREMENTS'][0:0]=['**.eth[*].**.vector-recording = false','**.eth[*].**.scalar-recording = false']
     ini=['[General]']
     for title,lines in sections.items():ini += ['', '# '+ '='*65,'# '+title,'# '+ '='*65,*lines]
-    manifest=dict(compiler_version=COMPILER_VERSION,measurement_version=3,generation_horizon='simulation_end',link_occupancy=dict(version=1,enabled=s.experiment.record_link_occupancy,directions=directions),semantic_hash=digest,flow_modules=flowmap,variables=variables,candidates=candidates or {},network=f'{prefix}.{name}',dependencies={'omnetpp':'6.4.0','inet':'4.7.0'})
+    manifest=dict(recording_profile=recording_profile,confirmed_queue_drops=s.experiment.record_confirmed_drops,compiler_version=COMPILER_VERSION,measurement_version=4 if s.experiment.record_confirmed_drops else 3,generation_horizon='simulation_end',link_occupancy=dict(version=1,enabled=s.experiment.record_link_occupancy,directions=directions),semantic_hash=digest,flow_modules=flowmap,variables=variables,candidates=candidates or {},network=f'{prefix}.{name}',dependencies={'omnetpp':'6.4.0','inet':'4.7.0'})
     files={'ned/package.ned':f'package {prefix};\n',f'ned/{name}.ned':'\n'.join(ned)+'\n','omnetpp.ini':'\n'.join(ini)+'\n','scenario.json':s.model_dump_json(indent=2),'resolved.json':json.dumps(resolved,indent=2)}
     files['run.sh']='#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "$0")"\n: "${INET_ROOT:?Enter an opp_env shell with INET first}"\n: "${OMNETPP_ROOT:?Enter an opp_env shell with OMNeT++ first}"\nexcludes=$(paste -sd \';\' "$INET_ROOT/.nedexclusions")\nexec "$OMNETPP_ROOT/bin/opp_run" -u Cmdenv -l "$INET_ROOT/src/INET" -n "$INET_ROOT/src:$PWD/ned" -x "$excludes" -f omnetpp.ini --result-dir="$PWD/results"\n'
+    if s.experiment.record_confirmed_drops:
+        files['run.sh']=files['run.sh'].replace('-n "$INET_ROOT/src:$PWD/ned"', '-l "${BLACK_BOX_CBS_ROOT:?Set BLACK_BOX_CBS_ROOT to the application directory}/src/libblack_box_cbs.so" -n "$INET_ROOT/src:$PWD/ned:$BLACK_BOX_CBS_ROOT/src"')
     manifest['file_hashes']={k:hashlib.sha256(v.encode()).hexdigest() for k,v in files.items()}
     files['manifest.json']=json.dumps(manifest,indent=2)
     return dict(files=files,manifest=manifest,**resolved)

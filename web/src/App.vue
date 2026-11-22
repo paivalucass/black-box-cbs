@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { VueFlow } from '@vue-flow/core'
 import type { Node as GraphNode, Edge } from '@vue-flow/core'
+import OptimizationCampaign from './OptimizationCampaign.vue'
 import LatencyAnalysis from './LatencyAnalysis.vue'
 import LinkOccupancyAnalysis from './LinkOccupancyAnalysis.vue'
 import ReceiverSelect from './ReceiverSelect.vue'
@@ -14,6 +15,7 @@ const mainTabs=[
  {id:'experiment',label:'Experiment'},
  {id:'build',label:'Build Simulation'},
  {id:'run',label:'Run Simulation'},
+ {id:'optimization',label:'Optimization'},
  {id:'analysis',label:'Analysis'}
 ] as const
 const buildTabs=[
@@ -21,8 +23,8 @@ const buildTabs=[
  {id:'traffic',label:'Traffic'},
  {id:'review',label:'Review'}
 ] as const
-const analysisTabs=[{id:'latency',label:'Latency'},{id:'occupancy',label:'Per link flow occupancy'}] as const
-const activeAnalysisTab=ref<'latency'|'occupancy'>('latency')
+const analysisTabs=[{id:'campaigns',label:'Campaign comparisons'},{id:'latency',label:'Latency'},{id:'occupancy',label:'Per link flow occupancy'}] as const
+const activeAnalysisTab=ref<'latency'|'occupancy'|'campaigns'>('latency')
 type MainTabId=typeof mainTabs[number]['id']
 type BuildTabId=typeof buildTabs[number]['id']
 const activeTab=ref<MainTabId>('experiment')
@@ -48,7 +50,7 @@ function tabKey(event:KeyboardEvent,index:number,scope:'main'|'build'|'analysis'
  document.getElementById(scope+'-tab-'+tabs[next].id)?.focus()
 }
 const backendHealth=ref<any>(null)
-const backendReady=computed(()=>backendHealth.value?.results_pipeline==='json-v1'&&backendHealth.value?.compiler_version==='3.3')
+const backendReady=computed(()=>backendHealth.value?.results_pipeline==='json-v1'&&backendHealth.value?.compiler_version==='3.4')
 const selected=ref(''), result=ref<any>(null), job=ref<any>(null), message=ref(''), busy=ref(false), file=ref('omnetpp.ini')
 const graphNodes=ref<GraphNode[]>([]), history=ref<string[]>([]), future=ref<string[]>([])
 const flowId=ref(''), chosenRevision=ref(''), chosenTemplate=ref('0'), compareId=ref(''), compared=ref<any>(null)
@@ -124,7 +126,7 @@ async function action(fn:()=>Promise<void>){busy.value=true;message.value='';try
 async function compile(){result.value=await api('compile',scenario.value);message.value='Validated and generated. '+result.value.diagnostics.length+' warnings.'}
 async function refresh(){jobs.value=await api('jobs');if(job.value&&!finished.has(job.value.status)){job.value=await api('jobs/'+job.value.id)}}
 async function run(){
- if(!backendReady.value)throw new Error('Restart the Python backend to load Ethernet compiler 3.3 and results engine json-v1 before running simulations.')
+ if(!backendReady.value)throw new Error('Restart the Python backend to load Ethernet compiler 3.4 and results engine json-v1 before running simulations.')
  const id=runModelId.value
  const input=id==='draft'?normalizeScenario(scenario.value):normalizeScenario((await api('scenarios/'+id)).scenario)
  const response=await api('jobs',{scenario:input})
@@ -178,7 +180,7 @@ async function recoverResults(){await api('jobs/'+job.value.id+'/extract',{});jo
 async function selectNode(id:string){selected.value=id;openNodes.value.add(id);activeTab.value='build';activeBuildTab.value='topology';await nextTick();document.getElementById('node-'+id)?.scrollIntoView({behavior:'smooth',block:'start'})}
 async function showResults(id:string=job.value?.id){
  if(!id)return
- activeTab.value='analysis'
+ activeTab.value='analysis';activeAnalysisTab.value='latency'
  if(analysisRunId.value===id)await loadAnalysisRun()
  else analysisRunId.value=id
  await nextTick();document.getElementById('analysis')?.scrollIntoView({behavior:'smooth',block:'start'})
@@ -229,7 +231,7 @@ onUnmounted(()=>clearInterval(timer))
   <main class="workspace">
    <header class="page-header"><div><h1>{{currentTitle}}</h1><p class="current-simulation">{{displayedScenario?.name?.trim()||(activeTab==='analysis'?'Choose a simulation run':'Unsaved simulation')}}</p></div><p v-if="displayedScenario" class="scenario-summary">{{displayedScenario.nodes.length}} nodes · {{displayedScenario.links.length}} links · {{displayedScenario.flows.length}} flows</p></header>
    <p v-if="message" role="status" class="notice">{{message}}</p>
-   <p v-if="backendHealth&&!backendReady" role="alert" class="notice">Backend restart required: stop the Python server with Ctrl+C, then restart scripts/serve.sh. This frontend requires Ethernet compiler 3.3 and results engine json-v1. Rebuilding Vue does not reload Python code.</p>
+   <p v-if="backendHealth&&!backendReady" role="alert" class="notice">Backend restart required: stop the Python server with Ctrl+C, then restart scripts/serve.sh. This frontend requires Ethernet compiler 3.4 and results engine json-v1. Rebuilding Vue does not reload Python code.</p>
 
    <div v-if="activeTab==='experiment'" id="experiment" role="tabpanel" aria-labelledby="main-tab-experiment" tabindex="0">
   <section class="panel" aria-labelledby="simulation-heading">
@@ -333,13 +335,15 @@ onUnmounted(()=>clearInterval(timer))
    <p v-if="backendReady" class="muted">Ethernet compiler {{backendHealth.compiler_version}} · Results engine: {{backendHealth.results_pipeline}} · backend started {{new Date(backendHealth.started_at*1000).toLocaleString()}}</p>
    <h2>Simulation runs</h2>
    <div class="table-scroll"><table><thead><tr><th>Simulation</th><th>Run</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody><tr v-for="r in jobs" :key="r.id"><td>{{r.name}}</td><td>{{r.id.slice(0,8)}}</td><td>{{r.status}}</td><td>{{new Date(r.created*1000).toLocaleString()}}</td><td><div class="actions"><button @click="action(async()=>{job=await api('jobs/'+r.id)})">Inspect</button><button v-if="r.status==='completed'" @click="showResults(r.id)">Analyse</button></div></td></tr></tbody></table></div>
-   <template v-if="job"><h3>{{job.body.scenario.name}} · {{job.status}}</h3><p v-if="job.error" class="notice">{{job.error}}</p><div class="actions"><button v-if="!finished.has(job.status)" @click="action(async()=>{await api('jobs/'+job.id+'/cancel',{});await refresh()})">Cancel run</button><button v-if="job.can_extract" :disabled="busy" @click="action(recoverResults)">Recover results without rerunning</button><button @click="action(copyCommand)">Copy terminal command</button><a :href="'/api/jobs/'+job.id+'/artifacts'">Download run artifacts</a><button v-if="job.metrics" @click="showResults()">Open in Analysis</button></div><ol v-if="job.pipeline" class="processing-stages"><li v-for="stage in ['simulation','export','metrics']" :key="stage"><strong>{{({simulation:'Run Cmdenv',export:'Export native results to JSON',metrics:'Calculate metrics'} as Record<string,string>)[stage]}}</strong>: {{job.pipeline.stages[stage]?.status||'pending'}}</li></ol><h4>Simulation command</h4><pre>{{job.command}}</pre><h4>Cmdenv log</h4><pre class="log">{{job.log||'Waiting for worker…'}}</pre><template v-if="job.export_log"><h4>Result export log</h4><pre>{{job.export_log}}</pre></template><template v-if="job.processing_log"><h4>Metric processing errors</h4><pre>{{job.processing_log}}</pre></template></template>
+   <template v-if="job"><h3>{{job.body.scenario.name}} · {{job.status}}</h3><p v-if="job.error" class="notice">{{job.error}}</p><div class="actions"><button v-if="!finished.has(job.status)" @click="action(async()=>{await api('jobs/'+job.id+'/cancel',{});await refresh()})">Cancel run</button><button v-if="job.can_extract" :disabled="busy" @click="action(recoverResults)">Recover results without rerunning</button><button @click="action(copyCommand)">Copy terminal command</button><a :href="'/api/jobs/'+job.id+'/artifacts'">Download run artifacts</a><button v-if="job.metrics" @click="showResults()">Open in Analysis</button></div><ol v-if="job.pipeline" class="processing-stages"><li v-for="stage in ['simulation','export','metrics']" :key="stage"><strong>{{({simulation:'Run Cmdenv',export:'Export native results to JSON',metrics:'Calculate metrics'} as Record<string,string>)[stage]}}</strong>: {{job.pipeline.stages[stage]?.status||'pending'}}</li></ol><p v-if="job.retention" class="notice">Result retention: {{job.retention.policy}} · cleanup {{job.retention.status}} · {{(job.retention.deleted_bytes/1048576).toFixed(2)}} MiB removed. Raw re-extraction and per-link timelines are unavailable in summary mode.</p><h4>Simulation command</h4><pre>{{job.command}}</pre><h4>Cmdenv log</h4><pre class="log">{{job.log||'Waiting for worker…'}}</pre><template v-if="job.export_log"><h4>Result export log</h4><pre>{{job.export_log}}</pre></template><template v-if="job.processing_log"><h4>Metric processing errors</h4><pre>{{job.processing_log}}</pre></template></template>
    <p v-else class="muted">Inspect a run to see its logs. Simulations execute in Cmdenv without opening a window.</p>
   </section>
    </div>
 
+   <div v-if="activeTab==='optimization'" id="optimization" role="tabpanel" aria-labelledby="main-tab-optimization"><OptimizationCampaign :theme="theme" @open-run="id=>action(()=>showResults(id))"/></div>
    <div v-if="activeTab==='analysis'" id="analysis" role="tabpanel" aria-labelledby="main-tab-analysis" tabindex="0">
-    <section class="panel" aria-labelledby="analysis-selector-heading">
+    <OptimizationCampaign v-if="activeAnalysisTab==='campaigns'" analysis :theme="theme" @open-run="id=>action(()=>showResults(id))"/>
+    <section v-if="activeAnalysisTab!=='campaigns'" class="panel" aria-labelledby="analysis-selector-heading">
      <h2 id="analysis-selector-heading">Select simulation run</h2>
      <label>Simulation run to analyse<select v-model="analysisRunId"><option value="">Choose a completed run</option><option v-for="r in completedJobs" :key="r.id" :value="r.id">{{r.name}} · {{new Date(r.created*1000).toLocaleString()}} · {{r.id.slice(0,8)}}</option></select></label>
      <p v-if="!completedJobs.length" class="muted">No completed runs with statistics yet. Launch a simulation in Run Simulation.</p>
@@ -349,7 +353,7 @@ onUnmounted(()=>clearInterval(timer))
      <button v-if="analysisError" :disabled="analysisLoading" @click="loadAnalysisRun">Retry loading statistics</button>
      <div v-if="analysisJob" class="analysis-run-info"><h3>{{analysisJob.body.scenario.name}} · {{analysisJob.id.slice(0,8)}}</h3><p>Created {{new Date(analysisJob.created*1000).toLocaleString()}} · Simulation end {{analysisJob.body.scenario.experiment.duration}} s · Seed {{analysisJob.body.scenario.experiment.seed}} · Status {{analysisJob.status}}</p></div>
     </section>
-   <template v-if="metrics">
+   <template v-if="metrics&&activeAnalysisTab!=='campaigns'">
     <div class="actions"><button @click="csvExport">Export metrics CSV</button><a :href="'/api/jobs/'+analysisJob.id+'/artifacts'">Download full run artifacts</a></div>
     <div v-if="activeAnalysisTab==='latency'" id="analysis-latency" role="tabpanel" aria-labelledby="analysis-tab-latency">
      <LatencyAnalysis :metrics="metrics" :theme="theme"/>
@@ -359,7 +363,7 @@ onUnmounted(()=>clearInterval(timer))
     </div>
     <div v-if="activeAnalysisTab==='occupancy'" id="analysis-occupancy" role="tabpanel" aria-labelledby="analysis-tab-occupancy"><LinkOccupancyAnalysis :run-id="analysisJob.id" :metrics="metrics" :theme="theme"/></div>
    </template>
-   <p v-else-if="!analysisLoading&&!analysisError" class="muted">{{analysisRunId?'Statistics are unavailable for this run. Inspect its logs in Run Simulation.':'Choose a completed simulation run above to view its statistics.'}}</p>
+   <p v-else-if="activeAnalysisTab!=='campaigns'&&!analysisLoading&&!analysisError" class="muted">{{analysisRunId?'Statistics are unavailable for this run. Inspect its logs in Run Simulation.':'Choose a completed simulation run above to view its statistics.'}}</p>
    </div>
   </main>
  </div>

@@ -19311,6 +19311,7 @@
     }
   ],
   "experiment": {
+    "record_confirmed_drops": false,
     "record_link_occupancy": true,
     "duration": 0.2,
     "warmup": 0.02,

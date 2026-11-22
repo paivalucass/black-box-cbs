@@ -408,7 +408,7 @@ def test_ethernet_socket_commands_bypass_end_device_bridges():
     for path in (ROOT/'scenarios').glob('*.json'):
         s=Scenario.model_validate_json(path.read_text())
         result=compile_scenario(s);ini=result['files']['omnetpp.ini']
-        assert result['manifest']['compiler_version']=='3.3'
+        assert result['manifest']['compiler_version']=='3.4'
         for n in s.nodes:
             prefix=f'*.{n.id}'
             if n.kind=='device':

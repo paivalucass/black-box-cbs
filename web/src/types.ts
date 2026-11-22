@@ -4,7 +4,7 @@ export interface Device { id:string; kind:'device'|'switch'; ports:Port[]; clock
 export interface Endpoint { node:string; port?:number }
 export interface Link { id:string; a:Endpoint; b:Endpoint; bitrate:number; length_m:number; delay:number }
 export interface Flow { id:string; source:string; destination:string; receivers:string[]; multicast_mac:string|null; routes:Record<string,string[]>; payload:number; interval:number; start:number; vlan:number; pcp:number; deadline:number; sending_mode:'periodic'|'burst'|'once'; burst_size:number; burst_period:number; clock_drift_ppm:number }
-export interface Scenario { schema_version:1|2|3|4; ned_name:string; name:string; nodes:Device[]; links:Link[]; flows:Flow[]; experiment:{record_link_occupancy?:boolean; duration:number; warmup:number; seed:number} }
+export interface Scenario { schema_version:1|2|3|4; ned_name:string; name:string; nodes:Device[]; links:Link[]; flows:Flow[]; experiment:{record_confirmed_drops?:boolean; record_link_occupancy?:boolean; duration:number; warmup:number; seed:number} }
 export const queue = ():Queue => ({shaper:'sp',capacity:100,idle_slope:20000000,optimize:false})
 export const port = (index:number):Port => ({index,higher_queue_index_first:true,vlans:[10],pcp_map:[0,0,0,0,1,1,1,1],class_to_queue:[0,1],queues:[queue(),{...queue(),shaper:'cbs'}]})
 export function normalizeScenario(input:Scenario):Scenario {

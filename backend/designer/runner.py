@@ -66,6 +66,9 @@ def simulation_script(bundle):
     omnet=Path(os.environ.get('OMNETPP_ROOT',WORKSPACE/'omnetpp-6.4.0'))
     excludes=';'.join((inet/'.nedexclusions').read_text().splitlines())
     args=[str(omnet/'bin/opp_run'),'-u','Cmdenv','-l',str(inet/'src/INET'),'-n',f'{inet}/src:{bundle}/ned','-f',str(bundle/'omnetpp.ini'),'--result-dir='+str(bundle/'results')]
+    if (bundle/'manifest.json').exists() and json.loads((bundle/'manifest.json').read_text()).get('confirmed_queue_drops'):
+        from .drops import ensure_observer
+        args += ['-l',str(ensure_observer()),'-n',f'{inet}/src:{bundle}/ned:{ROOT}/src']
     if excludes: args+=['-x',excludes]
     return shlex.join(args)
 
@@ -88,14 +91,17 @@ def cancel(job_id):
         threading.Thread(target=kill,daemon=True).start()
     update(job_id,'cancelled')
 
-def submit(s,candidates=None):
-    result=compile_scenario(s,candidates)
+def submit(s,candidates=None,retention='full'):
+    if retention not in ['summary','full']:raise ValueError('Unknown result retention policy')
+    s=s.model_copy(deep=True)
+    if retention=='summary':s.experiment.record_link_occupancy=False
+    result=compile_scenario(s,candidates,recording_profile='optimization' if retention=='summary' else 'full')
     id=uuid.uuid4().hex; bundle=DATA/'runs'/id; bundle.mkdir(parents=True)
     for name,text in result['files'].items():
         dest=bundle/name; dest.parent.mkdir(parents=True,exist_ok=True); dest.write_text(text+'\n' if not text.endswith('\n') else text)
     script=simulation_script(bundle)
     (bundle/'command.txt').write_text(shlex.join(environment_command(script))+'\n')
-    body=dict(scenario=json.loads(result['files']['scenario.json']),manifest=result['manifest'])
+    body=dict(scenario=json.loads(result['files']['scenario.json']),manifest=result['manifest'],retention=retention)
     with connect() as db: db.execute('INSERT INTO jobs VALUES (?,?,?,?,?)',(id,time.time(),'queued',None,json.dumps(body)))
     threading.Thread(target=work,args=(id,bundle,body),daemon=True).start()
     return id
@@ -131,6 +137,7 @@ def can_extract(id):
 
 def execute(id, bundle, command, log_name):
     if id in _cancelled: raise RuntimeError('Cancelled')
+    execution_started=time.monotonic()
     with (bundle/log_name).open('a') as out:
         out.write('$ '+shlex.join(command)+'\n'); out.flush()
         proc=subprocess.Popen(command,cwd=WORKSPACE,stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
@@ -142,6 +149,10 @@ def execute(id, bundle, command, log_name):
             os.killpg(proc.pid,signal.SIGKILL); proc.wait()
             raise RuntimeError('Process exceeded two-hour wall time limit')
         finally: _processes.pop(id,None)
+    timing_path=bundle/'timings.json'
+    timings=json.loads(timing_path.read_text()) if timing_path.exists() else {}
+    timings['simulation_seconds' if log_name=='run.log' else 'export_seconds']=time.monotonic()-execution_started
+    write_json(timing_path,timings)
     if code: raise RuntimeError(f'Process exited with code {code}; see {log_name}')
 
 
@@ -172,14 +183,25 @@ def process_results(id,bundle,body,recovered=False,started=None):
     if id in _cancelled: return
     update(id,'extracting')
     pipeline_step(bundle,'metrics','running',input=exported.name)
+    extraction_started=time.monotonic()
     metrics=extract(exported,scenario,body['manifest'])
+    from .drops import extract_drops
+    extract_drops(bundle,scenario,body['manifest'],metrics)
     metrics['link_occupancy']=process_link_occupancy(bundle,scenario,body['manifest'],exported)
+    timings_path=bundle/'timings.json'
+    timings=json.loads(timings_path.read_text()) if timings_path.exists() else {}
+    timings['extraction_seconds']=time.monotonic()-extraction_started
+    metrics['cost']=timings
     metrics['results_pipeline']=PIPELINE_VERSION
     metrics['results_source']=exported.name
     metrics['recovered_from_existing_outputs']=recovered
     if started is not None:
         metrics['recovery_wall_seconds' if recovered else 'wall_seconds']=time.monotonic()-started
-    write_json(bundle/'metrics.json',metrics)
+    if body.get('retention')=='summary':
+        from .optimization.problem import aggregate
+        aggregate([metrics]) # Required objective observations must be valid before deleting raw evidence.
+    from .retention import finish
+    finish(bundle,metrics,body.get('retention','full'))
     pipeline_step(bundle,'metrics','completed',output='metrics.json')
     if id not in _cancelled: update(id,'completed')
 
@@ -199,6 +221,7 @@ def work(id,bundle,body):
         if id in _cancelled:
             _cancelled.discard(id); return
         started=time.monotonic()
+        write_json(bundle/'timings.json',dict(queue_wait_seconds=max(0,time.time()-job(id)['created'])))
         try:
             update(id,'validating')
             Scenario.model_validate(body['scenario'])

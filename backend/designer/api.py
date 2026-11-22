@@ -102,6 +102,7 @@ def job(id):
     result['export_log']=(bundle/'export.log').read_text(errors='replace')[-50000:] if (bundle/'export.log').exists() else ''
     result['processing_log']=(bundle/'processing.log').read_text(errors='replace')[-10000:] if (bundle/'processing.log').exists() else ''
     result['pipeline']=json.loads((bundle/'pipeline.json').read_text()) if (bundle/'pipeline.json').exists() else None
+    result['retention']=json.loads((bundle/'retention.json').read_text()) if (bundle/'retention.json').exists() else None
     result['metrics']=json.loads((bundle/'metrics.json').read_text()) if result['status']=='completed' else None
     return jsonify(result)
 
@@ -141,6 +142,39 @@ def artifacts(id):
             if p.is_file(): z.write(p,str(p.relative_to(runner.DATA/'runs'/id)))
     buffer.seek(0)
     return send_file(buffer,mimetype='application/zip',download_name=f'run-{id}.zip',as_attachment=True)
+
+# Campaign controls share the compiler and persistent Cmdenv runner.
+from .optimization import campaigns
+campaigns.init(recover=True)
+
+@app.route('/api/campaigns',methods=['GET','POST'])
+def campaign_collection():
+    if request.method=='GET':return jsonify(campaigns.list_campaigns())
+    return jsonify(id=campaigns.create(campaigns.CampaignSpec.model_validate(request.json))),201
+
+@app.post('/api/campaigns/preview')
+def campaign_preview():return jsonify(campaigns.preview(campaigns.CampaignSpec.model_validate(request.json)))
+
+@app.get('/api/campaigns/<id>')
+def campaign_detail(id):return jsonify(campaigns.get(id))
+
+@app.post('/api/campaigns/<id>/<action>')
+def campaign_action(id,action):
+    if action in ['start','resume']:campaigns.start(id)
+    elif action=='cancel':campaigns.cancel(id)
+    else:raise KeyError(action)
+    return jsonify(campaigns.get(id)),202
+
+@app.get('/api/campaigns/<id>/evaluations')
+def campaign_evaluations(id):return jsonify(campaigns.evaluations(id,int(request.args.get('offset',0)),int(request.args.get('limit',100))))
+
+@app.get('/api/campaigns/<id>/export')
+def campaign_export(id):
+    buffer=io.BytesIO()
+    with zipfile.ZipFile(buffer,'w',zipfile.ZIP_DEFLATED) as archive:
+        for name,contents in campaigns.export(id).items():archive.writestr(name,contents)
+    buffer.seek(0)
+    return send_file(buffer,mimetype='application/zip',as_attachment=True,download_name='campaign-'+id+'.zip')
 
 @app.get('/')
 @app.get('/<path:path>')

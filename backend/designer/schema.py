@@ -76,6 +76,7 @@ class Flow(Model):
     deadline: float = Field(0.01, gt=0)
 
 class Experiment(Model):
+    record_confirmed_drops: bool = False
     record_link_occupancy: bool = True
     duration: float = Field(1.1, gt=0, le=3600)
     warmup: float = Field(0, ge=0)

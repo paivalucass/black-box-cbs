@@ -1,0 +1,4 @@
+-r requirements.txt
+scikit-optimize==0.10.2
+pymoo==0.6.1.6
+cma==4.4.0
