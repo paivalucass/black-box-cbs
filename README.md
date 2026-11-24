@@ -1,4 +1,4 @@
-# TSN Lab — scenario designer
+# CBS Optimizer
 
 A local **Vue 3 + TypeScript + Vue Flow** editor for OMNeT++ 6.4 / INET 4.7 networks. Simulations run exclusively in **Cmdenv**; logs and measurements appear in the browser.
 
