@@ -10,9 +10,11 @@ _build_lock=threading.Lock()
 
 def ensure_observer():
     path=runner.ROOT/'src/libblack_box_cbs.so'
-    if path.is_file():return path
+    sources=[runner.ROOT/'src/CampaignDropObserver.cc']
+    def current():return path.is_file() and all(not source.exists() or source.stat().st_mtime_ns<=path.stat().st_mtime_ns for source in sources)
+    if current():return path
     with _build_lock:
-        if path.is_file():return path
+        if current():return path
         runner.DATA.mkdir(parents=True,exist_ok=True)
         log=runner.DATA/'campaign-observer-build.log'
         command=runner.environment_command('sh '+shlex.quote(str(runner.ROOT/'scripts/build-campaign-observer.sh')))
@@ -37,12 +39,13 @@ def extract_drops(bundle,scenario,manifest,metrics):
         event=json.loads(line);identity=(event['module'],event['packet_id'],event['time'])
         if identity in seen:continue
         seen.add(identity)
-        match=re.search(r'\.([A-Za-z][A-Za-z0-9_]*)\.eth\[(\d+)\]\.macLayer\.queue\.queue\[(\d+)\]$',event['module'])
+        match=re.search(r'\.([A-Za-z][A-Za-z0-9_]*)\.eth\[(\d+)\]\.macLayer\.queue\.(?:queue\[(\d+)\]|buffer)$',event['module'])
         flow=flows.get(event['flow']);generation=event.get('generation')
         if not match or not flow or generation is None:unknown+=1;continue
         if not scenario.experiment.warmup<=generation<scenario.experiment.duration:continue
-        node,port,queue=match.group(1),int(match.group(2)),int(match.group(3))
-        targets=[receiver for receiver,hops in resolved[flow.id].items() if any(h['node']==node and h['port']==port and h['queue']==queue for h in hops)]
+        node,port=match.group(1),int(match.group(2))
+        queue=int(match.group(3)) if match.group(3) is not None else None
+        targets=[receiver for receiver,hops in resolved[flow.id].items() if any(h['node']==node and h['port']==port and (queue is None or h['queue']==queue) for h in hops)]
         if not targets:unknown+=1;continue
         for receiver in targets:
             key=flow.id if len(flow.receivers)==1 else f'{flow.id}@{receiver}'

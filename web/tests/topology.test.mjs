@@ -10,7 +10,7 @@ const legacy=JSON.parse(await readFile(new URL('../../tests/fixtures/legacy-scen
 
 test('loading old models derives cable lengths and connected port counts',()=>{
  const s=normalizeScenario(legacy)
- assert.equal(s.schema_version,4)
+ assert.equal(s.schema_version,5)
  for(const n of s.nodes){
   const degree=s.links.filter(l=>l.a.node===n.id||l.b.node===n.id).length
   assert.deepEqual(n.ports.map(p=>p.index),Array.from({length:degree},(_,i)=>i))
@@ -68,4 +68,13 @@ test('old traffic stops disappear from editable and exported models',()=>{
  const s=normalizeScenario(data)
  assert.equal(s.experiment.duration,data.experiment.duration)
  assert.ok(s.flows.every(f=>!Object.hasOwn(f,'stop')))
+})
+
+test('legacy normalization keeps per-queue storage while new links have shared buffers',()=>{
+ const legacyModel=normalizeScenario(legacy)
+ assert.ok(legacyModel.nodes.every(n=>n.ports.every(p=>p.buffer.mode==='per_queue')))
+ const current=normalizeScenario({...legacy,schema_version:5})
+ assert.ok(current.nodes.every(n=>n.ports.every(p=>p.buffer.mode==='shared')))
+ assert.ok(current.nodes.every(n=>n.ports.every(p=>p.buffer.capacity===p.queues.reduce((sum,q)=>sum+q.capacity,0))))
+ assert.deepEqual(normalizeScenario(current),current)
 })

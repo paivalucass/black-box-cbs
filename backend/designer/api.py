@@ -104,6 +104,7 @@ def job(id):
     result['can_extract']=runner.can_extract(id)
     result['export_log']=(bundle/'export.log').read_text(errors='replace')[-50000:] if (bundle/'export.log').exists() else ''
     result['processing_log']=(bundle/'processing.log').read_text(errors='replace')[-10000:] if (bundle/'processing.log').exists() else ''
+    result['timings']=json.loads((bundle/'timings.json').read_text()) if (bundle/'timings.json').exists() else None
     result['pipeline']=json.loads((bundle/'pipeline.json').read_text()) if (bundle/'pipeline.json').exists() else None
     result['retention']=json.loads((bundle/'retention.json').read_text()) if (bundle/'retention.json').exists() else None
     result['metrics']=json.loads((bundle/'metrics.json').read_text()) if result['status']=='completed' else None

@@ -31,3 +31,11 @@ def test_build_failure_exposes_diagnostics(workspace,monkeypatch):
     monkeypatch.setattr(subprocess,'run',build)
     with pytest.raises(ValueError,match='compiler error: example diagnostic'):drops.ensure_observer()
     assert not (workspace/'src/libblack_box_cbs.so').exists()
+
+def test_stale_observer_is_rebuilt(workspace,monkeypatch):
+    import os
+    path=workspace/'src/libblack_box_cbs.so';path.write_text('old');os.utime(path,(1,1))
+    (workspace/'src/CampaignDropObserver.cc').write_text('new observer')
+    def build(*args,**kwargs):path.write_text('rebuilt')
+    monkeypatch.setattr(subprocess,'run',build)
+    assert drops.ensure_observer().read_text()=='rebuilt'

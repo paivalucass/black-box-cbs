@@ -30,17 +30,19 @@ Rebuild the Vue frontend with `npm --prefix web run build` and restart the Pytho
 
 Pilot defaults are 100 candidate evaluations, five optimizer repetitions, search seed `[1]`, held-out validation seeds `[101,102,103]`, and all six algorithms. For any five selected scenarios, the maximum is 15,000 search calls, 450 finalist validation calls and 20 shared baseline calls. Population members and initialization count toward the search budget. Repeated candidates are simulated again; there is no cross-evaluation cache. An optimizer that terminates early reports its actual evaluation count. An incomplete final generation is evaluated only up to the budget; remaining population members never receive fabricated feedback.
 
-The objective policy is `deadline-first-v1`:
+New campaigns use objective policy `deadline-loss-first-v2`:
 
 - Each flow/receiver is weighted equally, independent of packet rate. All must have matured deadline observations.
-- A configuration is feasible only when every flow/receiver has zero matured deadline misses on every search seed.
+- A configuration is feasible only when every flow/receiver has **zero confirmed drops and zero matured deadline misses**, on every search seed. Drop observations must be complete and attributed; unavailable counts or unattributed drops give unknown loss feasibility and pause the campaign without numeric optimizer feedback.
 - Feasible scores are `L / (0.001 + L)`, where `L` is the equally weighted mean latency in seconds across flow/receiver pairs and search seeds.
-- Infeasible scores are `1 + V`, where `V` is their mean deadline-miss ratio. This always places feasible configurations first. Ties retain the earlier candidate.
-- Jitter, confirmed drops and horizon missing counts are measured and reported independently, not silently added as weighted penalties.
+- For each flow/receiver calculate `D = deadline_misses / matured_deadline_packets` and `R = confirmed_drops / generated_packets`. The infeasibility severity is `V = mean(max(D, R))` across pairs, averaged across simulation seeds. Infeasible scores are `1 + V`. Max rather than addition avoids penalizing an expired dropped packet twice. This severity is not a count or probability of distinct failed packets. Feasible configurations always rank first; ties retain the earlier candidate.
+- Deadline ratio, drop ratio and combined severity are retained separately in results and CSV exports. Jitter remains a comparison metric. Missing-at-horizon is not a loss constraint: packets may still be queued or in transit. Confirmed drops before their deadlines mature still violate the loss constraint.
 
 Topology, traffic, clocks, routes, buffers and unselected CBS reservations remain fixed. Variables have stable `node/port/queue` keys and deterministic ordering. Queue bounds default to 0.1%–95% of link rate. The sum of selected and fixed CBS reservations cannot exceed 95% per port. Every algorithm uses the same bounded Euclidean projection; both raw proposals and applied bps values are stored. Compiler load warnings are retained and do not prevent congestion experiments.
 
-The baseline uses the original idleSlopes without projecting them. It is measured separately on search and validation seeds and is not fed to optimizers. Each trial's search winner is validated on held-out seeds without changing that winner. Fixed current traffic is deterministic, so different simulator seeds can produce identical measurements; changing a simulator seed does not regenerate workload inputs.
+The baseline uses the original idleSlopes without projecting them. It is measured separately on search and validation seeds and is not fed to optimizers. Each trial's search winner is validated on held-out seeds without changing that winner. Historical `deadline-first-v1` campaigns are not rescored or resumed under v2; create a new campaign. This prevents mixing incompatible feedback in a single optimizer history. Summary-mode runs with unknown loss feasibility retain their raw observations and an `objective-status.json` explanation rather than deleting evidence.
+
+Fixed current traffic is deterministic, so different simulator seeds can produce identical measurements; changing a simulator seed does not regenerate workload inputs.
 
 ## Retention and simulation duration
 
@@ -110,3 +112,7 @@ TSN_NATIVE_TESTS=1 PYTHONPATH=backend python3 -m pytest -q -k native_campaign_ex
 ```
 
 Regular tests exercise objective ordering, equal receiver weighting, reservation projection, frozen snapshots, API/export behavior, retry/resume, exact partial-generation budgets, multicast drop branches and deterministic Random Search. Optional dependency tests exercise ask/tell for each external adapter. Native acceptance executes a two-candidate campaign for all six algorithms and verifies measurement-v4 outputs. Neither an optional test skip nor C++ syntax validation establishes successful native execution.
+
+## Runtime
+
+Compiler 3.7 avoids unnecessary statistic chains in Summary mode; the standard server launcher enters opp_env once so evaluation subprocesses inherit it. Optional GUI smoke/pilot presets explicitly reduce budgets for development checks. Research defaults are unchanged. See [runtime measurements and launch instructions](campaign-performance.md).

@@ -1,5 +1,5 @@
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "ned_name": "SmallStar",
   "name": "07 Small aggregation star | 9 devices, 5 switches, 11 flows",
   "nodes": [
@@ -8,6 +8,11 @@
       "kind": "switch",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -50,6 +55,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 1,
           "higher_queue_index_first": true,
           "vlans": [
@@ -92,6 +102,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 2,
           "higher_queue_index_first": true,
           "vlans": [
@@ -134,6 +149,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 3,
           "higher_queue_index_first": true,
           "vlans": [
@@ -176,6 +196,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 4,
           "higher_queue_index_first": true,
           "vlans": [
@@ -218,6 +243,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 5,
           "higher_queue_index_first": true,
           "vlans": [
@@ -269,6 +299,11 @@
       "kind": "switch",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -311,6 +346,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 1,
           "higher_queue_index_first": true,
           "vlans": [
@@ -353,6 +393,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 2,
           "higher_queue_index_first": true,
           "vlans": [
@@ -404,6 +449,11 @@
       "kind": "switch",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -446,6 +496,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 1,
           "higher_queue_index_first": true,
           "vlans": [
@@ -488,6 +543,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 2,
           "higher_queue_index_first": true,
           "vlans": [
@@ -539,6 +599,11 @@
       "kind": "switch",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -581,6 +646,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 1,
           "higher_queue_index_first": true,
           "vlans": [
@@ -623,6 +693,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 2,
           "higher_queue_index_first": true,
           "vlans": [
@@ -674,6 +749,11 @@
       "kind": "switch",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -716,6 +796,11 @@
           ]
         },
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 1,
           "higher_queue_index_first": true,
           "vlans": [
@@ -767,6 +852,11 @@
       "kind": "device",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -818,6 +908,11 @@
       "kind": "device",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -869,6 +964,11 @@
       "kind": "device",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -920,6 +1020,11 @@
       "kind": "device",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -971,6 +1076,11 @@
       "kind": "device",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -1022,6 +1132,11 @@
       "kind": "device",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -1073,6 +1188,11 @@
       "kind": "device",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -1124,6 +1244,11 @@
       "kind": "device",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [
@@ -1175,6 +1300,11 @@
       "kind": "device",
       "ports": [
         {
+          "buffer": {
+            "mode": "shared",
+            "unit": "packets",
+            "capacity": 384
+          },
           "index": 0,
           "higher_queue_index_first": true,
           "vlans": [

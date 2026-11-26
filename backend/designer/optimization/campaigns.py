@@ -12,7 +12,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 from .. import runner, storage
 from ..schema import Model, Scenario
-from .problem import SearchSpace, aggregate, POLICY_VERSION
+from ..compiler import COMPILER_VERSION
+from .problem import SearchSpace, aggregate, POLICY_VERSION, IncompleteDropMeasurements
 from .adapters import Adapter, ALGORITHMS, dependencies
 
 class CampaignSpec(Model):
@@ -98,7 +99,10 @@ def evaluations(id,offset=0,limit=100):
 _active=set();_guard=threading.Lock()
 
 def start(id):
-    row=get(id);spec=CampaignSpec.model_validate(row['body']['spec'])
+    row=get(id)
+    if row['body'].get('objective')!=POLICY_VERSION:raise ValueError('This campaign uses an older objective policy. Create a new campaign to use the deadline-and-loss policy; historical results are preserved.')
+    if any(s['manifest'].get('compiler_version')!=COMPILER_VERSION for s in row['body']['scenarios']):raise ValueError('Campaign recording/compiler settings are outdated. Create a new campaign to use the corrected buffer recording and drop observer; historical artifacts are preserved.')
+    spec=CampaignSpec.model_validate(row['body']['spec'])
     versions=dependencies(spec.algorithms)
     from ..drops import ensure_observer
     ensure_observer()
@@ -128,6 +132,12 @@ def evaluations_all(id):
 def save_evaluation(row):
     with runner.connect() as db:db.execute('UPDATE campaign_evaluations SET job=?,body=? WHERE id=?',(row['job'],json.dumps(row['body']),row['id']))
 
+def retention_policy(id):
+    # Read the one needed option, not every trial's growing history.
+    with runner.connect() as db:row=db.execute("SELECT json_extract(body,'$.spec.retention') AS policy FROM campaigns WHERE id=?",(id,)).fetchone()
+    if row is None:raise KeyError(id)
+    return row['policy'] or 'summary'
+
 def evaluate(id,trial,phase,step,scenario,candidate,seeds,proposal=None):
     results=[]
     for seed in seeds:
@@ -141,17 +151,24 @@ def evaluate(id,trial,phase,step,scenario,candidate,seeds,proposal=None):
         if row['body']['status']=='completed':results.append(row['body']['metrics']);continue
         if row['job']:
             previous=runner.job(row['job'])
-            if previous['status'] in ['failed','interrupted','cancelled']:
-                row['body']['attempts'].append(dict(job=row['job'],status=previous['status'],error=previous['error']));row['job']=''
+            if previous['status'] in ['failed','interrupted','cancelled'] or row['body']['status']=='measurement_incomplete':
+                row['body']['attempts'].append(dict(job=row['job'],status='measurement_incomplete' if row['body']['status']=='measurement_incomplete' else previous['status'],error=previous.get('error') or row['body'].get('objective',{}).get('reason')));row['job']=''
         if not row['job']:
             s=scenario.model_copy(deep=True);s.experiment.seed=seed;s.experiment.record_confirmed_drops=True
-            row['job']=runner.submit(s,candidate,retention=get(id)['body']['spec'].get('retention','summary')); row['body']['started']=time.time();save_evaluation(row)
+            row['job']=runner.submit(s,candidate,retention=retention_policy(id)); row['body']['started']=time.time();row['body']['status']='pending';save_evaluation(row)
         while runner.job(row['job'])['status'] in ['queued','validating','running','exporting','extracting']:
             check(id);time.sleep(.2)
         state=runner.job(row['job']);check(id)
-        if state['status']!='completed':raise RuntimeError(f"Simulation {row['job']} {state['status']}: {state['error']}")
+        if state['status']!='completed':
+            status_file=runner.DATA/'runs'/row['job']/'objective-status.json'
+            if status_file.exists():
+                row['body'].update(status='measurement_incomplete',objective=json.loads(status_file.read_text()));save_evaluation(row)
+            raise RuntimeError(f"Simulation {row['job']} {state['status']}: {state['error']}")
         metrics=json.loads((runner.DATA/'runs'/row['job']/'metrics.json').read_text())
-        summary=aggregate([metrics]) # Never rank missing/incomplete observations.
+        try:summary=aggregate([metrics])
+        except IncompleteDropMeasurements as exc:
+            row['body'].update(status='measurement_incomplete',objective=dict(policy=POLICY_VERSION,feasible=None,loss_feasibility='unknown',reason=str(exc)));save_evaluation(row)
+            raise
         row['body'].update(status='completed',metrics={**metrics,'traces':[]},objective=summary,finished=time.time())
         # Per-packet traces never enter the campaign database; run retention is applied by the runner.
         for flow in row['body']['metrics']['flows'].values():flow.pop('latency_trace',None)
@@ -164,7 +181,9 @@ def checkpoint(path,state):
 
 def work(id):
     try:
-        body=get(id)['body'];spec=CampaignSpec.model_validate(body['spec']);trials=get(id)['trials']
+        body=get(id)['body']
+        if body.get('objective')!=POLICY_VERSION:raise ValueError('Objective policy changed; create a new campaign. Historical results are preserved.')
+        spec=CampaignSpec.model_validate(body['spec']);trials=get(id)['trials']
         for si,frozen in enumerate(body['scenarios']):
             s=Scenario.model_validate(frozen['scenario']);space=SearchSpace(s,spec.cap,spec.lower,spec.upper)
             evaluate(id,f's{si}/baseline','baseline',0,s,None,spec.search_seeds+spec.validation_seeds)
@@ -224,12 +243,12 @@ def export(id):
     ev=[];flows=[]
     for r in rows:
         b=r['body'];o=b.get('objective',{});base={k:r[k] for k in ['trial','phase','step','seed','job']}
-        ev.append(dict(base,status=b['status'],score=o.get('score'),feasible=o.get('feasible'),latency_seconds=o.get('latency_seconds'),attempts=len(b['attempts'])+bool(r['job']),**{k:b.get('metrics',{}).get('cost',{}).get(k) for k in ['simulation_seconds','export_seconds','extraction_seconds','queue_wait_seconds']}))
+        ev.append(dict(base,status=b['status'],policy=o.get('policy'),score=o.get('score'),feasible=o.get('feasible'),loss_feasibility=o.get('loss_feasibility'),deadline_violation=o.get('violation'),loss_violation=o.get('loss_violation'),constraint_violation=o.get('constraint_violation'),latency_seconds=o.get('latency_seconds'),attempts=len(b['attempts'])+bool(r['job']),**{k:b.get('metrics',{}).get('cost',{}).get(k) for k in ['simulation_seconds','export_seconds','extraction_seconds','queue_wait_seconds']}))
         for flow,m in b.get('metrics',{}).get('flows',{}).items():
             flows.append(dict(base,flow=flow,generated=m['generated'],received=m['received'],missing=m['missing_at_horizon'],confirmed_drops=m.get('confirmed_drops'),drop_attribution_complete=m.get('confirmed_drop_attribution_complete'),deadline_misses=m['deadline_misses'],deadline_denominator=m['deadline_denominator'],latency_min=m['latency_seconds']['min'],latency_max=m['latency_seconds']['max'],latency_mean=m['latency_seconds']['mean'],latency_p95=m['latency_seconds']['p95'],jitter_mean_abs=m.get('mean_absolute_ipdv_seconds')))
     trial_rows=[dict(trial=k,scenario=t['scenario'],algorithm=t['algorithm'],repeat=t['repeat'],dimension=t['dimension'],evaluations=t['evaluations'],status=t['status'],first_feasible=next((h['evaluation'] for h in t['history'] if h['objective']['feasible']),None),first_feasible_seconds=next((h['elapsed_seconds'] for h in t['history'] if h['objective']['feasible']),None),optimizer_seconds=t.get('optimizer_seconds',t.get('tell_seconds',0)+t.get('ask_seconds',0)),best_evaluation=t['best']['evaluation'],validation_feasible=t.get('validation',{}).get('feasible'),validation_latency=t.get('validation',{}).get('latency_seconds')) for k,t in row['trials'].items()]
     files={'campaign.json':json.dumps(dict(campaign=row,evaluations=rows),indent=2),'campaign.csv':csv_text(['id','name','status'],[dict(id=id,name=row['body']['spec']['name'],status=row['status'])])}
-    for name,data,fields in [('evaluations',ev,['trial','phase','step','seed','job','status','score','feasible','latency_seconds','attempts','simulation_seconds','export_seconds','extraction_seconds','queue_wait_seconds']),('flows',flows,['trial','phase','step','seed','job','flow','generated','received','missing','confirmed_drops','drop_attribution_complete','deadline_misses','deadline_denominator','latency_min','latency_max','latency_mean','latency_p95','jitter_mean_abs']),('trials',trial_rows,['trial','scenario','algorithm','repeat','dimension','evaluations','status','first_feasible','first_feasible_seconds','optimizer_seconds','best_evaluation','validation_feasible','validation_latency'])]:files[name+'.csv']=csv_text(fields,data)
+    for name,data,fields in [('evaluations',ev,['trial','phase','step','seed','job','status','policy','score','feasible','loss_feasibility','deadline_violation','loss_violation','constraint_violation','latency_seconds','attempts','simulation_seconds','export_seconds','extraction_seconds','queue_wait_seconds']),('flows',flows,['trial','phase','step','seed','job','flow','generated','received','missing','confirmed_drops','drop_attribution_complete','deadline_misses','deadline_denominator','latency_min','latency_max','latency_mean','latency_p95','jitter_mean_abs']),('trials',trial_rows,['trial','scenario','algorithm','repeat','dimension','evaluations','status','first_feasible','first_feasible_seconds','optimizer_seconds','best_evaluation','validation_feasible','validation_latency'])]:files[name+'.csv']=csv_text(fields,data)
     for name in ['specification.json','environment.json']:
         path=directory(id)/name
         if path.exists():files[name]=path.read_text()

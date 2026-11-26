@@ -9,7 +9,7 @@ import ReceiverSelect from './ReceiverSelect.vue'
 import RouteSelect from './RouteSelect.vue'
 import { queue, normalizeScenario, normalizeTopology } from './types'
 import type { Scenario, Device, Flow, Port } from './types'
-const scenario=ref<Scenario>({schema_version:4,ned_name:'Scenario',name:'New scenario',nodes:[],links:[],flows:[],experiment:{duration:1.1,warmup:0,seed:1}})
+const scenario=ref<Scenario>({schema_version:5,ned_name:'Scenario',name:'New scenario',nodes:[],links:[],flows:[],experiment:{duration:1.1,warmup:0,seed:1}})
 const templates=ref<Scenario[]>([]), revisions=ref<any[]>([]), jobs=ref<any[]>([]), capabilities=ref<any>({features:{}})
 const mainTabs=[
  {id:'experiment',label:'Experiment'},
@@ -50,7 +50,7 @@ function tabKey(event:KeyboardEvent,index:number,scope:'main'|'build'|'analysis'
  document.getElementById(scope+'-tab-'+tabs[next].id)?.focus()
 }
 const backendHealth=ref<any>(null)
-const backendReady=computed(()=>backendHealth.value?.results_pipeline==='json-v1'&&backendHealth.value?.compiler_version==='3.4')
+const backendReady=computed(()=>backendHealth.value?.results_pipeline==='json-v1'&&backendHealth.value?.compiler_version==='3.7')
 const selected=ref(''), result=ref<any>(null), job=ref<any>(null), message=ref(''), busy=ref(false), file=ref('omnetpp.ini')
 const graphNodes=ref<GraphNode[]>([]), history=ref<string[]>([]), future=ref<string[]>([])
 const flowId=ref(''), chosenRevision=ref(''), chosenTemplate=ref('0'), compareId=ref(''), compared=ref<any>(null)
@@ -112,6 +112,12 @@ function resizeQueues(p:Port,count:number){
  snapshot();while(p.queues.length<count)p.queues.push(queue());p.queues.splice(count)
  p.class_to_queue=p.class_to_queue.map(q=>Math.min(q,count-1))
 }
+function bufferMode(p:Port,event:Event){
+ snapshot()
+ const mode=(event.target as HTMLSelectElement).value as 'shared'|'per_queue'
+ p.buffer={mode,unit:mode==='shared'&&p.buffer?.mode!=='shared'?'packets':p.buffer?.unit||'packets',capacity:mode==='shared'&&p.buffer?.mode!=='shared'?p.queues.reduce((sum,q)=>sum+q.capacity,0):p.buffer?.capacity??p.queues.reduce((sum,q)=>sum+q.capacity,0)}
+ if(mode==='shared'&&p.buffer.unit==='bytes'&&p.buffer.capacity===null)p.buffer.unit='packets'
+}
 function resizeClasses(p:Port,count:number){
  if(!Number.isInteger(count)||count<1||count>8)return
  snapshot();while(p.class_to_queue.length<count)p.class_to_queue.push(Math.min(p.class_to_queue.length,p.queues.length-1));p.class_to_queue.splice(count)
@@ -126,7 +132,7 @@ async function action(fn:()=>Promise<void>){busy.value=true;message.value='';try
 async function compile(){result.value=await api('compile',scenario.value);message.value='Validated and generated. '+result.value.diagnostics.length+' warnings.'}
 async function refresh(){jobs.value=await api('jobs');if(job.value&&!finished.has(job.value.status)){job.value=await api('jobs/'+job.value.id)}}
 async function run(){
- if(!backendReady.value)throw new Error('Restart the Python backend to load Ethernet compiler 3.4 and results engine json-v1 before running simulations.')
+ if(!backendReady.value)throw new Error('Restart the Python backend to load Ethernet compiler 3.7 and results engine json-v1 before running simulations.')
  const id=runModelId.value
  const input=id==='draft'?normalizeScenario(scenario.value):normalizeScenario((await api('scenarios/'+id)).scenario)
  const response=await api('jobs',{scenario:input})
@@ -163,7 +169,7 @@ async function save(asCopy=false){
  localStorage.setItem('tsn-saved-id',saved.id)
  message.value='Saved simulation “'+saved.name+'”.'
 }
-function newSimulation(){restore({schema_version:4,ned_name:'Scenario',name:'',nodes:[],links:[],flows:[],experiment:{duration:1.1,warmup:0,seed:1}});localStorage.removeItem('tsn-saved-id')}
+function newSimulation(){restore({schema_version:5,ned_name:'Scenario',name:'',nodes:[],links:[],flows:[],experiment:{duration:1.1,warmup:0,seed:1}});localStorage.removeItem('tsn-saved-id')}
 function loadTemplate(){
  const name=scenario.value.name.trim()
  restore(templates.value[Number(chosenTemplate.value)])
@@ -240,7 +246,7 @@ onUnmounted(()=>clearInterval(timer))
   <main class="workspace">
    <header class="page-header"><div><h1>{{currentTitle}}</h1><p class="current-simulation">{{displayedScenario?.name?.trim()||(activeTab==='analysis'?'Choose a simulation run':'Unsaved simulation')}}</p></div><p v-if="displayedScenario" class="scenario-summary">{{displayedScenario.nodes.length}} nodes · {{displayedScenario.links.length}} links · {{displayedScenario.flows.length}} flows</p></header>
    <p v-if="message" role="status" class="notice">{{message}}</p>
-   <p v-if="backendHealth&&!backendReady" role="alert" class="notice">Backend restart required: stop the Python server with Ctrl+C, then restart scripts/serve.sh. This frontend requires Ethernet compiler 3.4 and results engine json-v1. Rebuilding Vue does not reload Python code.</p>
+   <p v-if="backendHealth&&!backendReady" role="alert" class="notice">Backend restart required: stop the Python server with Ctrl+C, then restart scripts/serve.sh. This frontend requires Ethernet compiler 3.7 and results engine json-v1. Rebuilding Vue does not reload Python code.</p>
 
    <div v-if="activeTab==='experiment'" id="experiment" role="tabpanel" aria-labelledby="main-tab-experiment" tabindex="0">
   <section class="panel" aria-labelledby="simulation-heading">
@@ -305,7 +311,9 @@ onUnmounted(()=>clearInterval(timer))
      <div class="form-grid"><label>Number of physical queues<input type="number" min="1" max="8" :value="p.queues.length" @change="resizeQueues(p,Number(($event.target as HTMLInputElement).value))"></label><label>Number of traffic classes<input type="number" min="1" max="8" :value="p.class_to_queue.length" @change="resizeClasses(p,Number(($event.target as HTMLInputElement).value))"></label></div>
      <h4>PCP → traffic class</h4><div class="pcp"><label v-for="(_,i) in p.pcp_map" :key="i">PCP {{i}}<select v-model.number="p.pcp_map[i]"><option v-for="(_,c) in p.class_to_queue" :key="c" :value="c">Class {{c}}</option></select></label></div>
      <h4>Traffic class → physical queue</h4><div class="pcp"><label v-for="(_,c) in p.class_to_queue" :key="c">Class {{c}}<select v-model.number="p.class_to_queue[c]"><option v-for="(_,q) in p.queues" :key="q" :value="q">Queue {{q}}</option></select></label></div>
-     <div class="queue-grid"><div v-for="(q,i) in p.queues" :key="i" class="queue-card"><h4>Queue {{i}}</h4><label>Shaper<select v-model="q.shaper"><option value="sp">Strict priority / FIFO</option><option value="cbs">CBS / FIFO</option></select></label><label>Queue buffer capacity (packets)<input type="number" min="1" max="1000000" v-model.number="q.capacity"><span class="field-help">Maximum packets waiting in this queue. New arrivals are dropped when the buffer is full (drop-tail).</span></label><template v-if="q.shaper==='cbs'"><label>idleSlope (bits/second)<input type="number" min="1" v-model.number="q.idle_slope"></label><label class="check"><input type="checkbox" v-model="q.optimize">Expose to future optimizer</label></template></div></div>
+     <div class="form-grid"><label>Egress buffer mode<select :value="p.buffer?.mode||'per_queue'" @change="bufferMode(p,$event)"><option value="shared">Shared across this port's queues</option><option value="per_queue">Separate buffer per queue (legacy)</option></select></label><template v-if="p.buffer?.mode==='shared'"><label>Shared capacity unit<select v-model="p.buffer.unit"><option value="packets">Packets</option><option value="bytes">Bytes</option></select></label><label>Shared buffer capacity<input type="number" min="1" :max="p.buffer.unit==='packets'?2147483647:1000000000000" v-model.number="p.buffer.capacity"></label></template></div>
+     <p v-if="p.buffer?.mode==='shared'" class="field-help">All traffic classes on this output port share one drop-tail PacketBuffer. Other output ports have their own buffers. Byte capacity includes packet headers present in the queue. Independent class capacities are retained for switching back to legacy mode.</p>
+     <div class="queue-grid"><div v-for="(q,i) in p.queues" :key="i" class="queue-card"><h4>Queue {{i}}</h4><label>Shaper<select v-model="q.shaper"><option value="sp">Strict priority / FIFO</option><option value="cbs">CBS / FIFO</option></select></label><label v-if="p.buffer?.mode!=='shared'">Queue buffer capacity (packets)<input type="number" min="1" max="1000000" v-model.number="q.capacity"><span class="field-help">Maximum packets waiting in this queue. New arrivals are dropped when the buffer is full (drop-tail).</span></label><template v-if="q.shaper==='cbs'"><label>idleSlope (bits/second)<input type="number" min="1" v-model.number="q.idle_slope"></label><label class="check"><input type="checkbox" v-model="q.optimize">Expose to future optimizer</label></template></div></div>
      <div class="actions"><button :disabled="p.queues.length>=8" @click="resizeQueues(p,p.queues.length+1)">+ Queue</button><button :disabled="p.queues.length<=1" @click="resizeQueues(p,p.queues.length-1)">Remove last queue</button></div>
     </div>
     <p v-if="!n.ports.length" class="muted">Connect this node to another node to create its Ethernet port automatically.</p>
@@ -344,7 +352,7 @@ onUnmounted(()=>clearInterval(timer))
    <p v-if="backendReady" class="muted">Ethernet compiler {{backendHealth.compiler_version}} · Results engine: {{backendHealth.results_pipeline}} · backend started {{new Date(backendHealth.started_at*1000).toLocaleString()}}</p>
    <h2>Simulation runs</h2>
    <div class="table-scroll"><table><thead><tr><th>Simulation</th><th>Run</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody><tr v-for="r in jobs" :key="r.id"><td>{{r.name}}</td><td>{{r.id.slice(0,8)}}</td><td>{{r.status}}</td><td>{{new Date(r.created*1000).toLocaleString()}}</td><td><div class="actions"><button @click="action(async()=>{job=await api('jobs/'+r.id)})">Inspect</button><button v-if="r.status==='completed'" @click="showResults(r.id)">Analyse</button></div></td></tr></tbody></table></div>
-   <template v-if="job"><h3>{{job.body.scenario.name}} · {{job.status}}</h3><p v-if="job.error" class="notice">{{job.error}}</p><div class="actions"><button v-if="!finished.has(job.status)" @click="action(async()=>{await api('jobs/'+job.id+'/cancel',{});await refresh()})">Cancel run</button><button v-if="job.can_extract" :disabled="busy" @click="action(recoverResults)">Recover results without rerunning</button><button @click="action(copyCommand)">Copy terminal command</button><a :href="'/api/jobs/'+job.id+'/artifacts'">Download run artifacts</a><button v-if="job.metrics" @click="showResults()">Open in Analysis</button></div><ol v-if="job.pipeline" class="processing-stages"><li v-for="stage in ['simulation','export','metrics']" :key="stage"><strong>{{({simulation:'Run Cmdenv',export:'Export native results to JSON',metrics:'Calculate metrics'} as Record<string,string>)[stage]}}</strong>: {{job.pipeline.stages[stage]?.status||'pending'}}</li></ol><p v-if="job.retention" class="notice">Result retention: {{job.retention.policy}} · cleanup {{job.retention.status}} · {{(job.retention.deleted_bytes/1048576).toFixed(2)}} MiB removed. Raw re-extraction and per-link timelines are unavailable in summary mode.</p><h4>Simulation command</h4><pre>{{job.command}}</pre><h4>Cmdenv log</h4><pre class="log">{{job.log||'Waiting for worker…'}}</pre><template v-if="job.export_log"><h4>Result export log</h4><pre>{{job.export_log}}</pre></template><template v-if="job.processing_log"><h4>Metric processing errors</h4><pre>{{job.processing_log}}</pre></template></template>
+   <template v-if="job"><h3>{{job.body.scenario.name}} · {{job.status}}</h3><p v-if="job.error" class="notice">{{job.error}}</p><div class="actions"><button v-if="!finished.has(job.status)" @click="action(async()=>{await api('jobs/'+job.id+'/cancel',{});await refresh()})">Cancel run</button><button v-if="job.can_extract" :disabled="busy" @click="action(recoverResults)">Recover results without rerunning</button><button @click="action(copyCommand)">Copy terminal command</button><a :href="'/api/jobs/'+job.id+'/artifacts'">Download run artifacts</a><button v-if="job.metrics" @click="showResults()">Open in Analysis</button></div><ol v-if="job.pipeline" class="processing-stages"><li v-for="stage in ['simulation','export','metrics']" :key="stage"><strong>{{({simulation:'Run Cmdenv',export:'Export native results to JSON',metrics:'Calculate metrics'} as Record<string,string>)[stage]}}</strong>: {{job.pipeline.stages[stage]?.status||'pending'}}</li></ol><p v-if="job.retention" class="notice">Result retention: {{job.retention.policy}} · cleanup {{job.retention.status}} · {{(job.retention.deleted_bytes/1048576).toFixed(2)}} MiB removed. Raw re-extraction and per-link timelines are unavailable in summary mode.</p><details v-if="job.timings"><summary>Execution timings</summary><p>Environment: {{job.timings.environment_mode||'Not recorded'}}</p><p>Simulation process: {{job.timings.simulation_seconds?.toFixed(3)??'—'}} s · Event loop: {{job.timings.event_loop_seconds?.toFixed(3)??'—'}} s · Launch/setup/shutdown: {{job.timings.launch_setup_shutdown_seconds?.toFixed(3)??'—'}} s · Export: {{job.timings.export_seconds?.toFixed(3)??'—'}} s</p></details><h4>Simulation command</h4><pre>{{job.command}}</pre><h4>Cmdenv log</h4><pre class="log">{{job.log||'Waiting for worker…'}}</pre><template v-if="job.export_log"><h4>Result export log</h4><pre>{{job.export_log}}</pre></template><template v-if="job.processing_log"><h4>Metric processing errors</h4><pre>{{job.processing_log}}</pre></template></template>
    <p v-else class="muted">Inspect a run to see its logs. Simulations execute in Cmdenv without opening a window.</p>
   </section>
    </div>

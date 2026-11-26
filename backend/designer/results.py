@@ -18,6 +18,8 @@ def export_filter(manifest):
                 expressions.append(f'(module =~ {json.dumps(receiver["recorder"])} AND (name =~ "*:mean*:vector" OR name =~ "*:packetJitter:vector" OR name =~ "*:bitElapsedTimePerRegion:vector" OR name =~ "*:flowDataRate:vector"))')
                 expressions.append(f'(module =~ {json.dumps(receiver["sink"])} AND name =~ "packets:count")')
         expressions.append('(module =~ "**.macLayer.queue.**" AND (name =~ "queueLength:**" OR name =~ "queueingTime:vector" OR name =~ "numCredits:vector" OR name =~ "droppedPacketsQueueOverflow:count"))')
+        for buffer in manifest.get('buffers',[]):
+            expressions.append(f'(module =~ {json.dumps(buffer["module"])} AND (name =~ "bufferLength:*" OR name =~ "bufferBitLength:*" OR name =~ "droppedPacketsQueueOverflow:count" OR name =~ "addedPackets:count"))')
         expressions.append('(name =~ "busy:vector")')
         if manifest.get('link_occupancy',{}).get('enabled'):
             expressions.append('(module =~ "**.phyLayer.transmitter" AND (name =~ "transmitting:vector" OR name =~ "*:flowTransmissionTime:vector" OR name =~ "propagationTime"))')

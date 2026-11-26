@@ -3,7 +3,10 @@ import math
 import numpy as np
 from ..compiler import compile_scenario
 
-POLICY_VERSION = 'deadline-first-v1'
+POLICY_VERSION = 'deadline-loss-first-v2'
+
+class IncompleteDropMeasurements(ValueError):
+    code='incomplete_drop_measurements'
 
 class SearchSpace:
     def __init__(self, scenario, cap=.95, lower=.001, upper=.95):
@@ -43,23 +46,38 @@ class SearchSpace:
 def score(metrics):
     flows=list(metrics['flows'].values())
     if not flows or any(not f['deadline_denominator'] for f in flows):raise ValueError('Every flow/receiver needs matured deadline observations; extend the horizon or reduce warm-up')
-    violation=float(np.mean([f['deadline_miss_ratio'] for f in flows]))
-    feasible=all(f['deadline_misses']==0 for f in flows)
+    observation=metrics.get('queue_drop_observations',{})
+    losses=[f.get('confirmed_drops') for f in flows]
+    complete=observation.get('unattributed')==0 and all(f.get('confirmed_drop_attribution_complete') is True for f in flows)
+    valid_counts=all(isinstance(count,(int,float)) and math.isfinite(count) and count>=0 and int(count)==count and f['generated']>0 and count<=f['generated'] for f,count in zip(flows,losses))
+    if not complete or not valid_counts:
+        raise IncompleteDropMeasurements('Loss feasibility is unknown: complete attributed confirmed-drop observations are required; missing counts are not zero loss')
+    deadlines=[f['deadline_miss_ratio'] for f in flows]
+    loss_ratios=[count/f['generated'] for f,count in zip(flows,losses)]
+    violation=float(np.mean(deadlines))
+    loss_violation=float(np.mean(loss_ratios))
+    # Max, not addition: an expired dropped packet already violates its deadline.
+    # This is a constraint severity measure, not an estimate of distinct failed packets.
+    constraint_violation=float(np.mean([max(d,l) for d,l in zip(deadlines,loss_ratios)]))
+    feasible=all(f['deadline_misses']==0 and count==0 for f,count in zip(flows,losses))
     means=[f['latency_seconds']['mean'] for f in flows]
     latency=float(np.mean(means)) if all(v is not None for v in means) else None
     if feasible and latency is None:raise ValueError('Feasible result has unavailable latency')
-    loss=[f.get('confirmed_drops') for f in flows]
-    return dict(policy=POLICY_VERSION,feasible=feasible,violation=violation,latency_seconds=latency,
-        score=latency/(.001+latency) if feasible else 1+violation,
+    return dict(policy=POLICY_VERSION,feasible=feasible,loss_feasibility='satisfied' if all(count==0 for count in losses) else 'violated',
+        violation=violation,loss_violation=loss_violation,constraint_violation=constraint_violation,latency_seconds=latency,
+        score=latency/(.001+latency) if feasible else 1+constraint_violation,
         jitter_seconds=float(np.mean([f['mean_absolute_ipdv_seconds'] for f in flows])) if all(f.get('mean_absolute_ipdv_seconds') is not None for f in flows) else None,
-        unattributed_drops=metrics.get('queue_drop_observations',{}).get('unattributed'),
-        confirmed_drops=sum(loss) if all(v is not None for v in loss) else None,
-        missing_at_horizon=sum(f['missing_at_horizon'] for f in flows))
+        unattributed_drops=0,confirmed_drops=sum(losses),missing_at_horizon=sum(f['missing_at_horizon'] for f in flows))
 
 
 def aggregate(results):
+    if not results:raise ValueError('No simulation measurements to aggregate')
     scores=[score(r) for r in results]
     feasible=all(s['feasible'] for s in scores)
     latency=float(np.mean([s['latency_seconds'] for s in scores])) if all(s['latency_seconds'] is not None for s in scores) else None
     violation=float(np.mean([s['violation'] for s in scores]))
-    return dict(feasible=feasible,violation=violation,latency_seconds=latency,score=latency/(.001+latency) if feasible else 1+violation,per_seed=scores)
+    loss_violation=float(np.mean([s['loss_violation'] for s in scores]))
+    constraint_violation=float(np.mean([s['constraint_violation'] for s in scores]))
+    return dict(policy=POLICY_VERSION,feasible=feasible,loss_feasibility='satisfied' if all(s['loss_feasibility']=='satisfied' for s in scores) else 'violated',
+        violation=violation,loss_violation=loss_violation,constraint_violation=constraint_violation,latency_seconds=latency,
+        score=latency/(.001+latency) if feasible else 1+constraint_violation,per_seed=scores)

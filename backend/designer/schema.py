@@ -1,4 +1,5 @@
 """Versioned scenario types. Values use seconds, bytes and bits/second."""
+import copy
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
@@ -11,7 +12,18 @@ class Queue(Model):
     idle_slope: float = Field(20000000, gt=0)
     optimize: bool = False
 
+class Buffer(Model):
+    mode: Literal['shared', 'per_queue'] = 'shared'
+    unit: Literal['packets', 'bytes'] = 'packets'
+    capacity: int | None = Field(None, ge=1, le=1000000000000)
+
+    @model_validator(mode='after')
+    def supported_packet_capacity(self):
+        if self.unit=='packets' and self.capacity is not None and self.capacity>2147483647:raise ValueError('Packet buffer capacity exceeds INET integer range')
+        return self
+
 class Port(Model):
+    buffer: Buffer = Field(default_factory=Buffer)
     index: int = Field(ge=0, le=63)
     higher_queue_index_first: bool = True
     vlans: list[int] = Field(default_factory=lambda: [10])
@@ -27,6 +39,9 @@ class Port(Model):
             self.queues.reverse()
             self.class_to_queue = [len(self.queues)-1-q for q in self.class_to_queue]
         self.higher_queue_index_first = True
+        if self.buffer.mode=="shared" and self.buffer.capacity is None:
+            if self.buffer.unit=="bytes":raise ValueError("Specify shared buffer byte capacity")
+            self.buffer.capacity=sum(q.capacity for q in self.queues)
         return self
 
 class Node(Model):
@@ -83,13 +98,22 @@ class Experiment(Model):
     seed: int = Field(1, ge=0, le=2147483647)
 
 class Scenario(Model):
-    schema_version: Literal[1, 2, 3, 4] = 4
+    schema_version: Literal[1, 2, 3, 4, 5] = 5
     ned_name: str = Field('Scenario', pattern=r'^[A-Za-z][A-Za-z0-9_]*$')
     name: str = Field('CBS baseline', min_length=1, max_length=100)
     nodes: list[Node] = Field(default_factory=list, max_length=256)
     links: list[Link] = Field(default_factory=list, max_length=255)
     flows: list[Flow] = Field(default_factory=list, max_length=512)
     experiment: Experiment = Field(default_factory=Experiment)
+
+    @model_validator(mode='before')
+    @classmethod
+    def preserve_legacy_buffers(cls, value):
+        if isinstance(value,dict) and value.get('schema_version',5)<=4:
+            value=copy.deepcopy(value)
+            for node in value.get('nodes',[]):
+                for port in node.get('ports',[]):port.setdefault('buffer',dict(mode='per_queue'))
+        return value
 
     @field_validator('name')
     @classmethod
@@ -100,7 +124,6 @@ class Scenario(Model):
 
     @model_validator(mode='after')
     def migrate_models(self):
-        self.schema_version=4
         for flow in self.flows:
             if not flow.receivers and flow.destination: flow.receivers=[flow.destination]
             flow.destination=''  # Canonical v2 uses receivers exclusively.
@@ -109,6 +132,7 @@ class Scenario(Model):
             if node.clock_drift_ppm is None and len(drifts)<=1:
                 node.clock_drift_ppm=next(iter(drifts),0)
         assign_ports(self)
+        self.schema_version=5
         return self
 
 
@@ -132,7 +156,7 @@ def assign_ports(scenario):
                 raise ValueError(f'{endpoint.node}: at most 64 Ethernet connections are supported')
             key = (endpoint.node, endpoint.port)
             old = previous[endpoint.node].get(endpoint.port) if key not in consumed else None
-            port = old.model_copy(deep=True) if old else Port(index=index)
+            port = old.model_copy(deep=True) if old else Port(index=index,buffer=Buffer(mode="per_queue" if scenario.schema_version<=4 else "shared"))
             port.index = index
             port.legacy_class_mapping()
             assigned[endpoint.node].append(port)

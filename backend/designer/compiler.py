@@ -6,7 +6,7 @@ import re
 from collections import defaultdict, deque
 from .schema import Scenario, assign_ports
 
-COMPILER_VERSION='3.4'
+COMPILER_VERSION='3.7'
 NED_KEYWORDS=set('package import property module simple network channel moduleinterface channelinterface like extends parameters gates types submodules connections allowunconnected if for input output inout double int bool string object xml volatile const true false this parent typename default'.split())
 MEASURE='elapsedTime or queueingTime or processingTime or transmissionTime or propagationTime or delayingTime'
 
@@ -187,8 +187,16 @@ def compile_scenario(s: Scenario,candidates=None,recording_profile="full"):
             sections['BITRATES'].append(f'{b}.eth[{p.index}].bitrate = {link.bitrate}bps')
             lines=sections['CBS PORTS' if cbs else 'STRICT PRIORITY PORTS']
             lines += [f'# PCP -> class {p.pcp_map}; class -> queue {p.class_to_queue}',f'{qbase}.typename = "'+('Ieee8021qTimeAwareShaper' if cbs else 'PriorityQueue')+'"',f'{qbase}.'+('numTrafficClasses' if cbs else 'numQueues')+f' = {len(p.queues)}',f'{qbase}.classifier.typename = "PcpClassifier"',f'{qbase}.classifier.mode = "both"',f'{qbase}.classifier.pcpToGateIndex = '+json.dumps([p.class_to_queue[c] for c in p.pcp_map]),f'{qbase}.'+('transmissionSelection' if cbs else 'scheduler')+'.reverseOrder = true']
+            if p.buffer.mode=='shared':
+                lines += [f'{qbase}.buffer.typename = "PacketBuffer"',
+                          f'{qbase}.buffer.packetCapacity = {p.buffer.capacity if p.buffer.unit=="packets" else -1}',
+                          f'{qbase}.buffer.dataCapacity = '+(f'{p.buffer.capacity}B' if p.buffer.unit=='bytes' else '-1b'),
+                          f'{qbase}.buffer.dropperClass = "inet::queueing::PacketAtCollectionEndDropper"',
+                          f'{qbase}.packetCapacity = -1',f'{qbase}.dataCapacity = -1b']
             for i,q in enumerate(p.queues):
                 lines += [f'{qbase}.queue[{i}].packetCapacity = {q.capacity}',f'{qbase}.queue[{i}].dropperClass = "inet::queueing::PacketAtCollectionEndDropper"']
+                if p.buffer.mode=='shared':
+                    lines[-2:]=[f'{qbase}.queue[{i}].bufferModule = "^.buffer"',f'{qbase}.queue[{i}].packetCapacity = -1',f'{qbase}.queue[{i}].dataCapacity = -1b',f'{qbase}.queue[{i}].dropperClass = ""']
                 if cbs:lines += [f'{qbase}.transmissionGate[{i}].initiallyOpen = true',f'{qbase}.transmissionGate[{i}].durations = []']
                 if q.shaper=='cbs':lines += [f'{qbase}.transmissionSelectionAlgorithm[{i}].typename = "Ieee8021qCreditBasedShaper"',f'{qbase}.transmissionSelectionAlgorithm[{i}].idleSlope = {q.idle_slope}bps']
     directions=[]
@@ -241,9 +249,31 @@ def compile_scenario(s: Scenario,candidates=None,recording_profile="full"):
         # First matching assignment wins: suppress bulk port/queue vectors before
         # the global recording defaults, preserving required app observations.
         sections['MEASUREMENTS'][0:0]=['**.eth[*].**.vector-recording = false','**.eth[*].**.scalar-recording = false']
+    buffers=[dict(node=n.id,port=p.index,module=f'{name}.{n.id}.eth[{p.index}].macLayer.queue.buffer',**p.buffer.model_dump()) for n in s.nodes for p in n.ports if p.buffer.mode=='shared']
+    # Preserve compact occupancy/drop scalars even when bulk port recording is disabled.
+    for buffer in buffers:
+        base='*.'+buffer['module'].split('.',1)[1]
+        sections['MEASUREMENTS'][0:0]=[f'{base}.*.scalar-recording = true',f'{base}.bufferLength.result-recording-modes = '+('last,max,timeavg,vector' if recording_profile=='full' else 'last,max,timeavg'),f'{base}.bufferBitLength.result-recording-modes = '+('last,max,timeavg,vector' if recording_profile=='full' else 'last,max,timeavg'),f'{base}.droppedPacketsQueueOverflow.result-recording-modes = count',f'{base}.addedPackets.result-recording-modes = count']
+    if recording_profile=='optimization':
+        required=[]
+        def keep(module,stat,modes):
+            base='*.'+module.split('.',1)[1]+'.'+stat
+            required.extend([f'{base}.statistic-recording = true',f'{base}.result-recording-modes = {modes}'])
+        for modules in flowmap.values():
+            keep(modules['source'],'packetLengths','vector')
+            keep(modules['source'],'packets','count')
+            for receiver in modules['receivers'].values():
+                keep(receiver['sink'],'packets','count')
+                for stat in ['meanBitElapsedTimePerPacket','meanTotalBitQueueingTimePerPacket','meanTotalBitProcessingTimePerPacket','meanTotalPacketTransmissionTime','meanTotalBitPropagationTimePerPacket','meanTotalBitDelayingTimePerPacket']:
+                    keep(receiver['recorder'],stat,'vector')
+        for buffer in buffers:
+            for stat,modes in [('bufferLength','last,max,timeavg'),('bufferBitLength','last,max,timeavg'),('addedPackets','count'),('droppedPacketsQueueOverflow','count')]:keep(buffer['module'],stat,modes)
+        # Disable unused statistic filter chains and histograms, not just their files.
+        sections['MEASUREMENTS'][0:0]=required+['**.statistic-recording = false']
+        sections['GENERAL']+=['**.cmdenv-log-level = warn']
     ini=['[General]']
     for title,lines in sections.items():ini += ['', '# '+ '='*65,'# '+title,'# '+ '='*65,*lines]
-    manifest=dict(recording_profile=recording_profile,confirmed_queue_drops=s.experiment.record_confirmed_drops,compiler_version=COMPILER_VERSION,measurement_version=4 if s.experiment.record_confirmed_drops else 3,generation_horizon='simulation_end',link_occupancy=dict(version=1,enabled=s.experiment.record_link_occupancy,directions=directions),semantic_hash=digest,flow_modules=flowmap,variables=variables,candidates=candidates or {},network=f'{prefix}.{name}',dependencies={'omnetpp':'6.4.0','inet':'4.7.0'})
+    manifest=dict(buffers=buffers,recording_profile=recording_profile,confirmed_queue_drops=s.experiment.record_confirmed_drops,compiler_version=COMPILER_VERSION,measurement_version=4 if s.experiment.record_confirmed_drops else 3,generation_horizon='simulation_end',link_occupancy=dict(version=1,enabled=s.experiment.record_link_occupancy,directions=directions),semantic_hash=digest,flow_modules=flowmap,variables=variables,candidates=candidates or {},network=f'{prefix}.{name}',dependencies={'omnetpp':'6.4.0','inet':'4.7.0'})
     files={'ned/package.ned':f'package {prefix};\n',f'ned/{name}.ned':'\n'.join(ned)+'\n','omnetpp.ini':'\n'.join(ini)+'\n','scenario.json':s.model_dump_json(indent=2),'resolved.json':json.dumps(resolved,indent=2)}
     files['run.sh']='#!/usr/bin/env bash\nset -euo pipefail\ncd "$(dirname "$0")"\n: "${INET_ROOT:?Enter an opp_env shell with INET first}"\n: "${OMNETPP_ROOT:?Enter an opp_env shell with OMNeT++ first}"\nexcludes=$(paste -sd \';\' "$INET_ROOT/.nedexclusions")\nexec "$OMNETPP_ROOT/bin/opp_run" -u Cmdenv -l "$INET_ROOT/src/INET" -n "$INET_ROOT/src:$PWD/ned" -x "$excludes" -f omnetpp.ini --result-dir="$PWD/results"\n'
     if s.experiment.record_confirmed_drops:

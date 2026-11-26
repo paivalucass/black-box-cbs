@@ -31,7 +31,7 @@ The simulation subprocess must have a working `opp_env` environment with the ins
 5. In **Run Simulation**, choose a saved simulation or **Current editor** from the dropdown, then run it. Saved selections use the latest saved model; Current editor includes unsaved changes. Running a saved model does not replace the editor draft. Inspect logs, cancel jobs and download artifacts here. Each run retains its own immutable configuration.
 6. In **Analysis**, select a completed run by simulation name, timestamp and run ID to view per-flow statistics, plots, timing components and CSV exports. Latency shows min/max/mean in milliseconds and an ECharts percentage histogram. Per link flow occupancy shows packet queueing, transmission and propagation intervals, by link direction and time window. The displayed configuration and artifacts belong to that selected run. See [analysis and recording](docs/analysis.md). **Analyse / Open in Analysis** shortcuts also appear in the run history. Failed extraction can still be recovered in Run Simulation without rerunning.
 
-Periodic and burst traffic continues from its start offset until simulation end; there is no per-flow Stop parameter. Compiler **3.4** follows the supplied sample using native INET modules. The template menu contains fifteen research networks: five large topologies, five small chain/star/ring/tree/ladder models with 8–12 end devices, 4–8 switches and 10–14 flows, plus five [stress variants](docs/stress-templates.md) with larger bursts, tighter deadlines and slower access links. All fifteen use CBS only on end-device ports, with exactly three queues: Class A (queue 2, CBS), Class B (queue 1, CBS) and best effort (queue 0, no CBS). Switches use strict priority without CBS. See [the template catalogue](docs/research-templates.md) for workloads, mappings and regeneration. The Experiment tab also lets you name the generated NED network.
+Periodic and burst traffic continues from its start offset until simulation end; there is no per-flow Stop parameter. Compiler **3.7** follows the supplied sample using native INET modules. The template menu contains fifteen research networks: five large topologies, five small chain/star/ring/tree/ladder models with 8–12 end devices, 4–8 switches and 10–14 flows, plus five [stress variants](docs/stress-templates.md) with larger bursts, tighter deadlines and slower access links. All fifteen use CBS only on end-device ports, with exactly three queues: Class A (queue 2, CBS), Class B (queue 1, CBS) and best effort (queue 0, no CBS). Switches use strict priority without CBS. See [the template catalogue](docs/research-templates.md) for workloads, mappings and regeneration. The Experiment tab also lets you name the generated NED network.
 
 New measurement-v3 runs report native flow elapsed time and timing breakdowns separately per receiver. Jitter is the signed difference of successive received cohort delays. Warm-up uses actual generation observations; equal-timestamp burst packets retain their multiplicity. Packets still queued or in transit at simulation end remain missing at the horizon. Deadlines not yet reached are reported separately and excluded from the deadline-miss ratio. Missing-at-horizon counts are not confirmed network drops, and duplicate/reordering counts are unavailable in native timing measurements. Historical v1/v2 archives retain their original definitions. See [the results pipeline](docs/results-pipeline.md) for attribution, formulas and limitations.
 
@@ -61,7 +61,7 @@ Use your virtual environment Python in these commands when dependencies are inst
 - `GET/POST /api/jobs`: list runs or submit `{ "scenario": ..., "candidates": {"sw0/2/1": 15000000} }`. Candidates may change only selected CBS port/classes. Response contains a job ID.
 - `GET /api/jobs/ID`: status, logs, command, frozen scenario and final metrics.
 - `GET /api/jobs/ID/events`: SSE state updates; the UI currently polls job details to retrieve logs.
-- `GET /api/jobs/ID/occupancy`: bounded per-link packet intervals for a selected simulation-time window. Requires a run recorded by compiler 3.4 with link recording enabled.
+- `GET /api/jobs/ID/occupancy`: bounded per-link packet intervals for a selected simulation-time window. Requires a run recorded by compiler 3.7 with link recording enabled.
 - `POST /api/jobs/ID/extract`: re-export existing native files to JSON and recalculate metrics for a finished failed/interrupted job. This uses the same processing path as a normal run and never restarts Cmdenv.
 - `POST /api/jobs/ID/cancel`, `GET /api/jobs/ID/artifacts`: process cancellation and artifact ZIP.
 
@@ -89,7 +89,9 @@ On a working host, complete acceptance by running the automotive zonal template,
 
 The implementation follows [the research implementation plan](docs/scenario-design-implementation-plan.md), updated to Vue and Cmdenv. The later feature profiles in that document are a roadmap, not claims of current support.
 
-Restart the Python backend after updating the compiler; new runs require **Ethernet compiler 3.4**. Existing run bundles are retained. Host-side runtime checks are optional in the regular suite:
+The launcher now enters `opp_env` once for the backend; use `scripts/serve.sh --plain` for editor-only startup. See [campaign runtime and presets](docs/campaign-performance.md).
+
+Restart the Python backend after updating the compiler; new runs require **Ethernet compiler 3.7**. Existing run bundles are retained. Host-side runtime checks are optional in the regular suite:
 
 ```bash
 TSN_NATIVE_TESTS=1 PYTHONPATH=backend python3 -m pytest -q -k native_execution
@@ -100,3 +102,9 @@ Run this inside a working `opp_env` environment. It checks the two-switch regres
 ## Optimization campaigns
 
 Phase 2 adds an **Optimization** sidebar section and **Analysis → Campaign comparisons**. Select saved models, compare BO/GA/CMA-ES/PSO/DE/Random Search under equal candidate budgets, and retain per-seed objectives, validation results and raw simulation artifacts. Install `requirements-optimization.txt` and build the passive drop observer before launching. See [campaign setup, objective and CLI/API usage](docs/optimization-campaigns.md).
+
+## Shared egress buffers
+
+New models and all templates use one native INET shared buffer per output port on both devices and switches. Configure packets/bytes in Topology. Legacy models keep independent queue buffers until explicitly converted. See [shared buffering and compatibility](docs/shared-buffers.md).
+
+New optimization campaigns use `deadline-loss-first-v2`: feasibility requires zero confirmed drops and zero matured deadline misses for every flow/receiver. Incomplete drop attribution pauses evaluation, and horizon-missing packets are not treated as confirmed loss. Older campaigns retain their original policy; create a new campaign after restarting the backend.

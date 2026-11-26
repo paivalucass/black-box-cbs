@@ -16,7 +16,7 @@ Access links are reduced from 100 Mb/s to **10 Mb/s**. Transit links normally re
 
 Class A payload is 256 bytes, except tree (320 bytes). Class B payload is 400 bytes, except tree (480 bytes). Best effort sends 1000 bytes every **4 ms**, with deadlines of 12–15 ms. Although a burst's inter-burst period can be longer than an old individual packet period, its multiple packets create a substantially higher effective packet rate. The star and ladder synchronize all senders; the other models use small inter-sender phase offsets while A/B bursts on a given sender share the same phase.
 
-Buffers are reduced from 128 packets to **16 for A, 24 for B and 32 for best effort**. The simulation horizon is **300 ms**, including **60 ms warm-up**. Each evaluation generates approximately 4,500–8,200 source packets. The design seeds are 2411–2415. Longer simulation horizons and robustness studies can be configured in saved copies.
+Every egress port has a **72-packet shared buffer**, preserving the former total of 16 A + 24 B + 32 best-effort slots. The classes now share that pool; separate per-class limits are inactive. Regular templates use 384-packet shared pools. The simulation horizon is **300 ms**, including **60 ms warm-up**. Each evaluation generates approximately 4,500–8,200 source packets. The design seeds are 2411–2415. Longer simulation horizons and robustness studies can be configured in saved copies.
 
 ## Why idleSlope matters
 

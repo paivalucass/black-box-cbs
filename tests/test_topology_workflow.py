@@ -32,7 +32,7 @@ def test_node_only_connections_allocate_contiguous_ports_and_native_cable_length
     ned=result['files']['ned/Scenario.ned']
     assert 'length = 10m;' in ned and 'delay =' not in ned
     assert 'numEthInterfaces = 4' in ned
-    assert s.schema_version==4
+    assert s.schema_version==5
 
 
 def test_removing_a_link_preserves_surviving_connection_queue_settings():

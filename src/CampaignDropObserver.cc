@@ -7,15 +7,16 @@
 #include "inet/common/TimeTag_m.h"
 #include "inet/common/packet/Packet.h"
 #include "inet/queueing/queue/PacketQueue.h"
+#include "inet/queueing/buffer/PacketBuffer.h"
 
 using namespace omnetpp;
 
-// Observe only concrete queues, never the propagated signals on their parents.
+// Observe concrete queues and buffers, never propagated compound-module signals.
 class CampaignDropObserver : public cSimpleModule, public cListener
 {
     std::ofstream output;
     void attach(cModule *module) {
-        if (dynamic_cast<inet::queueing::PacketQueue *>(module)) {
+        if (dynamic_cast<inet::queueing::PacketQueue *>(module) || dynamic_cast<inet::queueing::PacketBuffer *>(module)) {
             module->subscribe("packetDropped", this);
         }
         for (cModule::SubmoduleIterator it(module); !it.end(); ++it)
@@ -36,8 +37,15 @@ class CampaignDropObserver : public cSimpleModule, public cListener
         for (const auto& region : packet->getAllRegionTags<inet::FlowTag>()) {
             auto tag = region.getTag();
             for (size_t i = 0; i < tag->getNamesArraySize(); i++) flows.insert(tag->getNames(i));
-            packet->mapAllRegionTags<inet::CreationTimeTag>(region.getOffset(), region.getLength(),
-                [&](inet::b, inet::b, const inet::Ptr<const inet::CreationTimeTag>& time) { times.insert(time->getCreationTime()); });
+        }
+        // The source measurement starter stores its simulation-time origin in
+        // ElapsedTimeTag, independently of optional payload CreationTimeTags.
+        // Match the named flow, exactly as the receiver's elapsed-time recorder.
+        for (const auto& region : packet->getAllRegionTags<inet::ElapsedTimeTag>()) {
+            auto tag = region.getTag();
+            for (size_t i = 0; i < tag->getFlowNamesArraySize(); i++)
+                if (flows.count(tag->getFlowNames(i)))
+                    times.insert(tag->getPacketTotalTimes(i));
         }
         output << "{\"module\":\"" << source->getFullPath() << "\",\"time\":" << simTime().dbl()
                << ",\"packet_id\":" << packet->getId() << ",\"flow\":";

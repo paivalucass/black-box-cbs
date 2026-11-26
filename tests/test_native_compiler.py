@@ -86,7 +86,7 @@ def test_legacy_models_migrate_and_conflicting_clocks_require_resolution():
     data=json.loads((ROOT/'tests/fixtures/legacy-scenarios/line-1.json').read_text())
     first=data['flows'][0];data['flows']=[first,{**first,'id':'second','clock_drift_ppm':20}]
     s=Scenario.model_validate(data)
-    assert s.schema_version==4 and s.flows[0].receivers==['listener']
+    assert s.schema_version==5 and s.flows[0].receivers==['listener']
     assert s.flows[0].destination==''
     with pytest.raises(InvalidScenario,match='Conflicting legacy flow clocks'):compile_scenario(s)
     next(n for n in s.nodes if n.id==first['source']).clock_drift_ppm=5

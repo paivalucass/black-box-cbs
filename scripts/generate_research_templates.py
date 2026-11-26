@@ -15,7 +15,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
-from designer.schema import Scenario, Queue
+from designer.schema import Scenario, Queue, Buffer
 from designer.compiler import compile_scenario
 
 VLANS = [10, 20, 30, 40]
@@ -236,6 +236,8 @@ def end_station_queues(s):
     for load in result['loads']:
         queue = nodes[load['node']].ports[load['port']].queues[load['queue']]
         queue.optimize = queue.shaper == 'cbs'
+    for node in s.nodes:
+        for port in node.ports:port.buffer=Buffer(capacity=sum(q.capacity for q in port.queues))
     return s
 
 
@@ -347,6 +349,8 @@ class StressBuilder(SmallBuilder):
         for node in s.nodes:
             for port in node.ports:
                 for queue,capacity in zip(port.queues,[32,24,16]):queue.capacity=capacity
+        for node in s.nodes:
+            for port in node.ports:port.buffer=Buffer(capacity=sum(q.capacity for q in port.queues))
         # Slow one transit link only if its nominal offered load in both
         # directions leaves headroom. Access links are always slowed 10x.
         result=compile_scenario(s)

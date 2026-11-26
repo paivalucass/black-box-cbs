@@ -14,7 +14,7 @@ from designer.optimization.adapters import Adapter
 ROOT=Path(__file__).resolve().parents[1]
 
 def metrics(misses=0,latency=.001):
-    return dict(flows={'control':dict(generated=10,received=10-misses,deadline_denominator=10,deadline_misses=misses,deadline_miss_ratio=misses/10,missing_at_horizon=misses,confirmed_drops=misses,latency_seconds=dict(count=10-misses,mean=latency,min=latency,max=latency,p95=latency),mean_absolute_ipdv_seconds=.00001)},cost=dict(simulation_seconds=.01,export_seconds=.001,extraction_seconds=.001))
+    return dict(queue_drop_observations=dict(unattributed=0),flows={'control':dict(generated=10,received=10-misses,deadline_denominator=10,deadline_misses=misses,deadline_miss_ratio=misses/10,missing_at_horizon=misses,confirmed_drops=misses,confirmed_drop_attribution_complete=True,latency_seconds=dict(count=10-misses,mean=latency,min=latency,max=latency,p95=latency),mean_absolute_ipdv_seconds=.00001)},cost=dict(simulation_seconds=.01,export_seconds=.001,extraction_seconds=.001))
 
 @pytest.fixture
 def model(tmp_path,monkeypatch):
@@ -152,3 +152,109 @@ def test_native_campaign_execution(model):
     assert len(row['trials'])==6
     assert all(t['actual_evaluations']==2 for t in row['trials'].values())
     assert all(r['body']['metrics']['measurement_version']==4 for r in campaigns.evaluations_all(cid))
+
+def test_confirmed_drop_before_its_deadline_expires_is_infeasible():
+    m=metrics();m['flows']['control'].update(confirmed_drops=1,missing_at_horizon=1,deadline_denominator=9)
+    result=score(m)
+    assert not result['feasible'] and result['loss_feasibility']=='violated'
+    assert result['violation']==0 and result['loss_violation']==.1
+    assert result['score']==pytest.approx(1.1)
+
+
+def test_expired_dropped_packet_is_not_penalized_twice():
+    result=score(metrics(1))
+    assert result['violation']==.1 and result['loss_violation']==.1
+    assert result['constraint_violation']==.1 and result['score']==pytest.approx(1.1)
+
+
+def test_horizon_missing_is_not_a_loss_constraint():
+    m=metrics();m['flows']['control']['missing_at_horizon']=3
+    assert score(m)['feasible']
+    assert score(m)['loss_violation']==0
+
+
+@pytest.mark.parametrize('change',['missing_count','missing_flag','partial_flag','unattributed','missing_observer','invalid_count'])
+def test_unknown_loss_measurement_never_produces_numeric_feedback(change):
+    from designer.optimization.problem import IncompleteDropMeasurements
+    m=metrics();f=m['flows']['control']
+    if change=='missing_count':f['confirmed_drops']=None
+    elif change=='missing_flag':f.pop('confirmed_drop_attribution_complete')
+    elif change=='partial_flag':f['confirmed_drop_attribution_complete']=False
+    elif change=='unattributed':m['queue_drop_observations']['unattributed']=1
+    elif change=='missing_observer':m.pop('queue_drop_observations')
+    else:f['confirmed_drops']=float('nan')
+    with pytest.raises(IncompleteDropMeasurements,match='unknown'):score(m)
+
+
+def test_all_validation_seeds_must_be_loss_free():
+    m=metrics();m['flows']['control']['confirmed_drops']=1
+    result=aggregate([metrics(),m])
+    assert not result['feasible'] and result['loss_feasibility']=='violated'
+    assert result['violation']==0 and result['loss_violation']==pytest.approx(.05)
+
+
+def test_unknown_measurement_pauses_campaign_and_can_be_retried(model,monkeypatch):
+    s,id=model;calls=[];incomplete=[True]
+    def submit(s,candidate=None,retention='full'):
+        jid=str(len(calls));calls.append(jid);p=runner.DATA/'runs'/jid;p.mkdir(parents=True)
+        m=metrics()
+        if incomplete[0]:m['flows']['control']['confirmed_drop_attribution_complete']=False
+        (p/'metrics.json').write_text(json.dumps(m));return jid
+    monkeypatch.setattr(runner,'submit',submit);monkeypatch.setattr(runner,'job',lambda jid:dict(status='completed',error=None))
+    cid=campaigns.create(campaigns.CampaignSpec(name='unknown loss',scenario_ids=[id],algorithms=['random'],budget=1,repetitions=1,validation_seeds=[101]))
+    campaigns.status(cid,'running');campaigns.work(cid)
+    assert campaigns.get(cid)['status']=='paused'
+    row=campaigns.evaluations_all(cid)[0]
+    assert row['body']['status']=='measurement_incomplete'
+    assert row['body']['objective']['feasible'] is None
+    assert row['body']['objective']['loss_feasibility']=='unknown'
+    assert 'score' not in row['body']['objective']
+    incomplete[0]=False;campaigns.status(cid,'running');campaigns.work(cid)
+    assert campaigns.get(cid)['status']=='completed'
+    assert len(calls)==5 # Baseline two seeds, one candidate, one validation, one incomplete attempt.
+
+
+def test_old_objective_campaign_is_not_silently_rescored(model):
+    s,id=model
+    cid=campaigns.create(campaigns.CampaignSpec(name='historical',scenario_ids=[id],algorithms=['random']))
+    with runner.connect() as db:
+        body=json.loads(db.execute('SELECT body FROM campaigns WHERE id=?',(cid,)).fetchone()['body'])
+        body['objective']='deadline-first-v1';db.execute('UPDATE campaigns SET body=? WHERE id=?',(json.dumps(body),cid))
+    with pytest.raises(ValueError,match='older objective'):campaigns.start(cid)
+    assert campaigns.get(cid)['body']['objective']=='deadline-first-v1'
+
+def test_zero_loss_candidate_beats_faster_dropping_candidate():
+    dropping=metrics(latency=.000001)
+    dropping['flows']['control']['confirmed_drops']=1
+    assert score(metrics(latency=10))['score']<score(dropping)['score']
+
+
+def test_unknown_summary_keeps_raw_evidence_before_cleanup(model,monkeypatch):
+    from designer.optimization.problem import IncompleteDropMeasurements
+    from designer import drops,buffers
+    s,_=model;bundle=runner.DATA/'runs/guard';(bundle/'results').mkdir(parents=True)
+    raw=bundle/'results/a.vec';raw.write_text('raw evidence')
+    exported=bundle/'native-results.json';exported.write_text('{}')
+    with runner.connect() as db:db.execute('INSERT INTO jobs VALUES (?,?,?,?,?)',('guard',0,'extracting',None,'{}'))
+    m=metrics();m['flows']['control']['confirmed_drop_attribution_complete']=False
+    monkeypatch.setattr(runner,'native_outputs',lambda bundle:[])
+    monkeypatch.setattr(runner,'extract',lambda *args:m)
+    monkeypatch.setattr(drops,'extract_drops',lambda *args:None)
+    monkeypatch.setattr(buffers,'extract_buffers',lambda *args:[])
+    monkeypatch.setattr(runner,'process_link_occupancy',lambda *args:{})
+    body=dict(scenario=s.model_dump(),manifest={},retention='summary')
+    with pytest.raises(IncompleteDropMeasurements):runner.process_results('guard',bundle,body)
+    assert raw.exists() and exported.exists()
+    status=json.loads((bundle/'objective-status.json').read_text())
+    assert status['loss_feasibility']=='unknown' and status['feasible'] is None
+    assert not (bundle/'retention.json').exists()
+
+def test_old_recording_compiler_cannot_resume_with_new_generated_settings(model):
+    _,sid=model
+    cid=campaigns.create(campaigns.CampaignSpec(name='old recording',scenario_ids=[sid],algorithms=['random']))
+    with runner.connect() as db:
+        body=json.loads(db.execute('SELECT body FROM campaigns WHERE id=?',(cid,)).fetchone()['body'])
+        body['scenarios'][0]['manifest']['compiler_version']='3.5'
+        db.execute('UPDATE campaigns SET body=? WHERE id=?',(json.dumps(body),cid))
+    with pytest.raises(ValueError,match='outdated'):campaigns.start(cid)
+    assert campaigns.get(cid)['status']=='draft'

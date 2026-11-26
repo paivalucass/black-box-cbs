@@ -96,3 +96,7 @@ Generated bundles contain NED, INI, canonical scenario JSON, resolved routes/FDB
 Compiler/schema, routing, migration, legacy archive, native telemetry, official scavetool export, NED syntax and Vue build checks run locally. They do not establish runtime behavior of the complete native model. A fresh Cmdenv launch is blocked in this sandbox because `opp_env` cannot open its workspace Git/flake context; complete the optional native tests on the working host before using measurements for research.
 
 Per-link timing capture is enabled by default in Experiment and uses native observers without extra simulated delays. It can be disabled to reduce trace storage. Earlier runs lack the required packet-level link observations and need a new simulation for the occupancy chart.
+
+## Shared egress storage
+
+Schema v5 adds per-port shared packet/byte buffers. Legacy models retain per-queue limits until explicitly converted. See [configuration, generated INI and metrics](shared-buffers.md).

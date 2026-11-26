@@ -1,5 +1,6 @@
 """Serial, persistent Cmdenv jobs. No simulation process is launched by the browser."""
 import json
+import re
 import os
 from pathlib import Path
 import shlex
@@ -153,7 +154,14 @@ def execute(id, bundle, command, log_name):
         finally: _processes.pop(id,None)
     timing_path=bundle/'timings.json'
     timings=json.loads(timing_path.read_text()) if timing_path.exists() else {}
-    timings['simulation_seconds' if log_name=='run.log' else 'export_seconds']=time.monotonic()-execution_started
+    elapsed=time.monotonic()-execution_started
+    timings['simulation_seconds' if log_name=='run.log' else 'export_seconds']=elapsed
+    if log_name=='run.log':
+        event_times=re.findall(r'Elapsed:\s*([0-9.eE+\-]+)s', (bundle/log_name).read_text(errors='replace'))
+        if event_times:
+            timings['event_loop_seconds']=float(event_times[-1])
+            timings['launch_setup_shutdown_seconds']=max(0,elapsed-float(event_times[-1]))
+        timings['environment_mode']='inherited_opp_env' if os.environ.get('OPP_ENV_VERSION') and os.environ.get('OMNETPP_ROOT') else 'opp_env_per_run'
     write_json(timing_path,timings)
     if code: raise RuntimeError(f'Process exited with code {code}; see {log_name}')
 
@@ -189,6 +197,8 @@ def process_results(id,bundle,body,recovered=False,started=None):
     metrics=extract(exported,scenario,body['manifest'])
     from .drops import extract_drops
     extract_drops(bundle,scenario,body['manifest'],metrics)
+    from .buffers import extract_buffers
+    metrics['buffers']=extract_buffers(exported,body['manifest'],scenario.experiment.duration,metrics.get('scalars'))
     metrics['link_occupancy']=process_link_occupancy(bundle,scenario,body['manifest'],exported)
     timings_path=bundle/'timings.json'
     timings=json.loads(timings_path.read_text()) if timings_path.exists() else {}
@@ -200,8 +210,12 @@ def process_results(id,bundle,body,recovered=False,started=None):
     if started is not None:
         metrics['recovery_wall_seconds' if recovered else 'wall_seconds']=time.monotonic()-started
     if body.get('retention')=='summary':
-        from .optimization.problem import aggregate
-        aggregate([metrics]) # Required objective observations must be valid before deleting raw evidence.
+        from .optimization.problem import aggregate,IncompleteDropMeasurements,POLICY_VERSION
+        try:aggregate([metrics])
+        except IncompleteDropMeasurements as exc:
+            write_json(bundle/'objective-status.json',dict(code=exc.code,policy=POLICY_VERSION,feasible=None,loss_feasibility='unknown',reason=str(exc)))
+            raise
+        # Required objective observations validated before raw-file cleanup.
     from .retention import finish
     finish(bundle,metrics,body.get('retention','full'))
     pipeline_step(bundle,'metrics','completed',output='metrics.json')
