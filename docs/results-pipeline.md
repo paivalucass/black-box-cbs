@@ -4,7 +4,7 @@ The browser configures the model and displays measurements. It does not generate
 
 ## 1. Run the simulation
 
-The compiler freezes the submitted scenario, resolved port/class/flow mappings, NED, INI, and manifest in `var/runs/<job-id>/`. Compiler 3.3 uses native EthernetSourceApp/EthernetSinkApp applications and FlowMeasurementStarter/FlowMeasurementRecorder. `manifest.json` maps each source and every receiver recorder, and records `measurement_version = 3` plus `generation_horizon = "simulation_end"`. Periodic/burst sources run until the simulation ends; no separate traffic stop or drain period is configured. Older bundles retain their original configuration and extraction rules.
+The compiler freezes the submitted scenario, resolved port/class/flow mappings, NED, INI, and manifest in `var/runs/<job-id>/`. Compiler 3.9 uses native EthernetSourceApp/EthernetSinkApp applications and FlowMeasurementStarter/FlowMeasurementRecorder. `manifest.json` maps each source and every receiver recorder, and records `measurement_version = 6` plus `generation_horizon = "simulation_end"`. Periodic/burst sources run until the simulation ends; no separate traffic stop or drain period is configured. Older bundles retain their original configuration and extraction rules.
 
 The backend launches `opp_run -u Cmdenv` with the generated network, INET library and run-specific results directory. This may enter the installed `opp_env` environment. Cmdenv writes:
 
@@ -20,7 +20,7 @@ The backend runs the installed standalone `opp_scavetool` against those `.vec` a
 
 ```text
 opp_scavetool export -F JSON -T sv -f <selected-signals> \
-    -x pythonFlavoured=false -x indentSize=0 -x precision=15 \
+    -x pythonFlavoured=false -x indentSize=0 -x precision=17 \
     -o native-results.json.tmp <run.vec> <run.sca>
 ```
 
@@ -28,7 +28,7 @@ This step does not launch Cmdenv or enter another `opp_env` shell. The exact com
 
 The filter selects:
 
-- Native source `packetLengths:vector` and `packets:count`.
+- Native source `packetLengths:vector` and `packets:count`. Burst sources and receiver recorders also export `burstId:vector` and `memberIndex:vector`.
 - Every receiver recorder's per-flow mean elapsed-time, timing breakdown, jitter, flow data rate and optional bit elapsed-time region vectors, plus sink counts.
 - Selected queue occupancy, queueing, CBS credits, overflow counters and channel busy vectors.
 
@@ -42,7 +42,9 @@ JSON contains numeric arrays (`time` and `value`), not a space-separated vector 
 
 `results.py` reads the official export. `metrics.py` calculates the same metrics for a normal run and for recovery. It writes `metrics.json` atomically; the GUI reads that file through the job API. In **Analysis**, select a completed run using its simulation name, creation time and run ID. Its statistics, plots, CSV and artifact links use that selected run, independently of the editor and run-log inspection. Changing the selected run clears the old statistics and comparisons; late responses from earlier selections are ignored.
 
-For measurement v3, per flow and receiver:
+For measurement v6, each burst source assigns consecutive zero-based burst IDs and member indices. The simulation attaches these fields, the flow ID and the burst start time to the payload region. They survive Ethernet forwarding and multicast copying without increasing the frame size. Extraction verifies the recorded identities at the source, then joins each reception to that source member separately for each receiver. The first arrival of each unique member counts. Extra arrivals increment `packet_diagnostics.duplicates`. Missing or inconsistent identity samples fail extraction. A complete burst contributes one latency from its first generation to the first arrival of its final outstanding member. Full-mode latency traces include `burst_id` and `completion_member_index`. All optimization score terms use units whose deadlines mature by the simulation end. Measurement v5 archives use their original timestamp-based burst grouping.
+
+For historical measurement v3, per flow and receiver:
 
 1. Source packet-length timestamps supply actual generations in `warmup <= generation_time < simulation_end`. The end is exclusive for cohort accounting, including when a source event shares the limit timestamp.
 2. `flow:meanBitElapsedTimePerPacket:vector` supplies one receiver sample per measured packet. The native elapsed-time tag starts at the source measurement starter, so `arrival - delay` identifies the generation timestamp.
@@ -91,7 +93,7 @@ Changing source files or running `npm run build` does not replace an already run
 TSN_PYTHON=.venv/bin/python scripts/serve.sh
 ```
 
-Run Simulation must show **Ethernet compiler 3.3**, **Results engine: json-v1** and a new backend start time. `GET /api/health` exposes the loaded engine version, start time and PID. If the frontend detects a missing/older engine, it explains the restart requirement and disables launching new jobs through that old process.
+Run Simulation must show **Ethernet compiler 3.9**, **Results engine: json-v1** and a new backend start time. `GET /api/health` exposes the loaded engine version, start time and PID. If the frontend detects a missing/older engine, it explains the restart requirement and disables launching new jobs through that old process.
 
 ## Per-link packet observations
 

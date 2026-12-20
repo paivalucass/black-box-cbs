@@ -2,8 +2,9 @@
 import math
 import numpy as np
 from ..compiler import compile_scenario
+from ..measurement import EVALUATION_CONTRACT
 
-POLICY_VERSION = 'deadline-loss-first-v2'
+POLICY_VERSION = 'explicit-burst-members-v4'
 
 class IncompleteDropMeasurements(ValueError):
     code='incomplete_drop_measurements'
@@ -26,6 +27,7 @@ class SearchSpace:
         self.lower=lower;self.upper=upper
         self.metadata=dict(keys=self.keys,dimension=self.dimension,cap=cap,lower=lower,upper=upper,rates=self.rates,groups=self.groups)
         self.manifest=result['manifest']
+        self.diagnostics=result['diagnostics']
         self.complexity=dict(nodes=len(scenario.nodes),switches=sum(n.kind=='switch' for n in scenario.nodes),devices=sum(n.kind=='device' for n in scenario.nodes),links=len(scenario.links),flows=len(scenario.flows),variables=self.dimension,max_hops=max(len(p) for paths in result['paths'].values() for p in paths.values()),offered_load=result['loads'])
 
     def apply(self, proposal):
@@ -44,16 +46,18 @@ class SearchSpace:
 
 
 def score(metrics):
+    if metrics.get('evaluation_contract')!=EVALUATION_CONTRACT:
+        raise ValueError('Measurements use an older evaluation contract; run a new campaign for explicit burst member scoring')
     flows=list(metrics['flows'].values())
     if not flows or any(not f['deadline_denominator'] for f in flows):raise ValueError('Every flow/receiver needs matured deadline observations; extend the horizon or reduce warm-up')
     observation=metrics.get('queue_drop_observations',{})
     losses=[f.get('confirmed_drops') for f in flows]
     complete=observation.get('unattributed')==0 and all(f.get('confirmed_drop_attribution_complete') is True for f in flows)
-    valid_counts=all(isinstance(count,(int,float)) and math.isfinite(count) and count>=0 and int(count)==count and f['generated']>0 and count<=f['generated'] for f,count in zip(flows,losses))
+    valid_counts=all(isinstance(count,(int,float)) and math.isfinite(count) and count>=0 and int(count)==count and count<=f['deadline_denominator'] for f,count in zip(flows,losses))
     if not complete or not valid_counts:
         raise IncompleteDropMeasurements('Loss feasibility is unknown: complete attributed confirmed-drop observations are required; missing counts are not zero loss')
     deadlines=[f['deadline_miss_ratio'] for f in flows]
-    loss_ratios=[count/f['generated'] for f,count in zip(flows,losses)]
+    loss_ratios=[count/f['deadline_denominator'] for f,count in zip(flows,losses)]
     violation=float(np.mean(deadlines))
     loss_violation=float(np.mean(loss_ratios))
     # Max, not addition: an expired dropped packet already violates its deadline.
@@ -67,12 +71,16 @@ def score(metrics):
         violation=violation,loss_violation=loss_violation,constraint_violation=constraint_violation,latency_seconds=latency,
         score=latency/(.001+latency) if feasible else 1+constraint_violation,
         jitter_seconds=float(np.mean([f['mean_absolute_ipdv_seconds'] for f in flows])) if all(f.get('mean_absolute_ipdv_seconds') is not None for f in flows) else None,
-        unattributed_drops=0,confirmed_drops=sum(losses),missing_at_horizon=sum(f['missing_at_horizon'] for f in flows))
+        unattributed_drops=0,confirmed_drops=sum(losses),missing_at_horizon=sum(f['scored_missing_at_horizon'] for f in flows),
+        excluded_units=sum(f['deadline_unmatured'] for f in flows),evaluation_contract=EVALUATION_CONTRACT)
 
 
 def aggregate(results):
-    if not results:raise ValueError('No simulation measurements to aggregate')
-    scores=[score(r) for r in results]
+    return aggregate_scores([score(r) for r in results])
+
+
+def aggregate_scores(scores):
+    if not scores:raise ValueError('No simulation measurements to aggregate')
     feasible=all(s['feasible'] for s in scores)
     latency=float(np.mean([s['latency_seconds'] for s in scores])) if all(s['latency_seconds'] is not None for s in scores) else None
     violation=float(np.mean([s['violation'] for s in scores]))

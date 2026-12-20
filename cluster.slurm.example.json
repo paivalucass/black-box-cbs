@@ -1,0 +1,7 @@
+{
+  "setup_script": "scripts/cluster_setup.example.sh",
+  "memory": "4G",
+  "wall_time": "02:00:00",
+  "max_parallel": 16,
+  "max_array_tasks": 1000
+}

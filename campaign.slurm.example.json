@@ -1,0 +1,22 @@
+{
+  "name": "cbs-paper",
+  "networks": [
+    "scenarios/06-small-chain.json",
+    "scenarios/07-small-star.json",
+    "scenarios/08-small-ring.json",
+    "scenarios/09-small-tree.json",
+    "scenarios/10-small-ladder.json",
+    "scenarios/11-stress-chain.json",
+    "scenarios/12-stress-star.json",
+    "scenarios/13-stress-ring.json",
+    "scenarios/14-stress-tree.json",
+    "scenarios/15-stress-ladder.json",
+    "scenarios/16-stress-ladder-24.json",
+    "scenarios/17-stress-ladder-48.json"
+  ],
+  "algorithms": ["bo", "ga", "cmaes", "pso", "de", "random"],
+  "budget": 100,
+  "repetitions": 5,
+  "simulation_duration_seconds": 1.0,
+  "validation": "nominal_plus_phase_variants"
+}

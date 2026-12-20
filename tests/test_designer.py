@@ -223,6 +223,45 @@ def test_completed_simulation_can_recover_extraction(tmp_path,monkeypatch):
     assert not (bundle/'results').exists()  # Recovery did not launch a new simulation.
 
 
+def test_job_status_write_waits_for_backend_read(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError
+    import sqlite3
+    from threading import Event
+    from designer import runner
+
+    monkeypatch.setattr(runner, 'DB', tmp_path / 'concurrent.sqlite')
+    runner.init()
+    with runner.connect() as db:
+        db.execute('INSERT INTO jobs VALUES (?,?,?,?,?)', ('job', 0, 'exporting', None, '{}'))
+
+    # Make the SQLite busy timeout shorter than the open read transaction.
+    # The backend should wait for its own reader before opening the writer.
+    connect = sqlite3.connect
+
+    def short_timeout(*args, **kwargs):
+        kwargs['timeout'] = 0.01
+        return connect(*args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, 'connect', short_timeout)
+    writing = Event()
+
+    def mark_extracting():
+        writing.set()
+        runner.update('job', 'extracting')
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with runner.connect() as reader:
+            reader.execute('BEGIN')
+            assert reader.execute('SELECT status FROM jobs').fetchone()[0] == 'exporting'
+            update = pool.submit(mark_extracting)
+            assert writing.wait(timeout=2)
+            with pytest.raises(TimeoutError):
+                update.result(timeout=0.1)
+        update.result(timeout=2)
+
+    assert runner.job('job')['status'] == 'extracting'
+
+
 def test_runner_completes_export_and_measurement_pipeline(tmp_path,monkeypatch):
     """Replay native vector output, then use the real scavetool and job pipeline."""
     import shlex,sys,time
@@ -328,7 +367,7 @@ def test_ethernet_apps_tagger_clocks_and_burst_generation():
     assert 'ned/FlowReceiver.ned' not in result['files']
     assert 'extends TsnNetworkBase' in result['files']['ned/Scenario.ned']
     assert '*.sw0.macTable.forwardingTable' in ini and '"vlan": 10' in ini
-    assert result['manifest']['measurement_version']==3
+    assert result['manifest']['measurement_version']==6
 
 
 def test_independent_classes_queue_count_and_composed_mapping():
@@ -408,7 +447,7 @@ def test_ethernet_socket_commands_bypass_end_device_bridges():
     for path in (ROOT/'scenarios').glob('*.json'):
         s=Scenario.model_validate_json(path.read_text())
         result=compile_scenario(s);ini=result['files']['omnetpp.ini']
-        assert result['manifest']['compiler_version']=='3.7'
+        assert result['manifest']['compiler_version']=='3.9'
         for n in s.nodes:
             prefix=f'*.{n.id}'
             if n.kind=='device':

@@ -23,6 +23,12 @@ test('empty and constant latency samples are not fabricated or divided by zero',
  assert.equal(bins.length,1);assert.equal(bins[0].count,3);assert.equal(bins[0].percentage,100)
  assert.ok(bins[0].upper>bins[0].lower)
 })
+test('whole-burst histograms label counts as bursts',()=>{
+ const option=histogramOption(histogram([.01,.02]),'dark','burst')
+ assert.equal(option.series[0].name,'Bursts')
+ assert.match(option.tooltip.formatter({dataIndex:0}),/Bursts: 1/)
+ assert.doesNotMatch(option.tooltip.formatter({dataIndex:0}),/Packets:/)
+})
 test('gantt keeps actual intervals, separates phases and converts seconds to ms',()=>{
  const segments=[
   {flow_id:'flow1',packet:'flow1-0',kind:'queueing',start:.001,end:.002,censored:false},

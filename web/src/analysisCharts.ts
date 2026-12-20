@@ -18,14 +18,14 @@ export function colours(theme:'dark'|'light'){
  return theme==='dark'?{text:'#eee',muted:'#bbb',border:'#555',surface:'#111',accent:'#a5c8eb'}:{text:'#191919',muted:'#505050',border:'#aaa',surface:'#fff',accent:'#214f7b'}
 }
 const number=(n:number)=>Number(n.toPrecision(6)).toString()
-export function histogramOption(bins:HistogramBin[],theme:'dark'|'light'):ChartOption{
- const c=colours(theme)
+export function histogramOption(bins:HistogramBin[],theme:'dark'|'light',unit:'packet'|'burst'='packet'):ChartOption{
+ const c=colours(theme),sampleName=unit==='burst'?'Bursts':'Packets'
  return {animation:false,backgroundColor:c.surface,textStyle:{fontFamily:'Arial',fontSize:16,color:c.text},aria:{enabled:true},
   grid:{left:85,right:30,top:30,bottom:110},
-  tooltip:{trigger:'item',renderMode:'richText',formatter:(p:any)=>{const b=bins[p.dataIndex];return `Latency: ${number(b.lower)}–${number(b.upper)} ms\nPackets: ${b.count}\nDistribution: ${b.percentage.toFixed(3)}%`}},
+  tooltip:{trigger:'item',renderMode:'richText',formatter:(p:any)=>{const b=bins[p.dataIndex];return `Latency: ${number(b.lower)}–${number(b.upper)} ms\n${sampleName}: ${b.count}\nDistribution: ${b.percentage.toFixed(3)}%`}},
   xAxis:{type:'category',name:'End-to-end latency (ms)',nameLocation:'middle',nameGap:75,axisLabel:{color:c.text,rotate:30,fontSize:14,interval:'auto'},axisLine:{lineStyle:{color:c.border}},data:bins.map(b=>`${number(b.lower)}–${number(b.upper)}`)},
   yAxis:{type:'value',name:'Distribution (%)',min:0,max:100,axisLabel:{color:c.text,formatter:'{value}%'},nameTextStyle:{color:c.text},splitLine:{lineStyle:{color:c.border,opacity:.35}}},
-  series:[{type:'bar',name:'Packets',barCategoryGap:0,itemStyle:{color:c.accent},data:bins.map(b=>b.percentage)}]}
+  series:[{type:'bar',name:sampleName,barCategoryGap:0,itemStyle:{color:c.accent},data:bins.map(b=>b.percentage)}]}
 }
 const palette=['#78b5e7','#e9a0a4','#91ce9c','#e2c16a','#b4a1df','#69c7c8','#e4a86f','#c5b082']
 export function flowColour(flow:string){let hash=0;for(const ch of flow)hash=(hash*31+ch.charCodeAt(0))>>>0;return palette[hash%palette.length]}

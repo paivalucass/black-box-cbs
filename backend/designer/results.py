@@ -3,6 +3,7 @@ import csv
 import json
 import math
 from pathlib import Path
+from .measurement import COHORT_CONTRACTS
 
 PIPELINE_VERSION = 'json-v1'
 LEGACY_CSV_FIELD_LIMIT = 256 * 1024 * 1024
@@ -12,14 +13,30 @@ def export_filter(manifest):
     """Export packet observations and selected queue diagnostics, not every signal."""
     expressions = []
     if manifest.get('measurement_version', 1) >= 3:
-        for modules in manifest['flow_modules'].values():
-            expressions.append(f'(module =~ {json.dumps(modules["source"])} AND (name =~ "packetLengths:vector" OR name =~ "packets:count"))')
-            for receiver in modules['receivers'].values():
-                expressions.append(f'(module =~ {json.dumps(receiver["recorder"])} AND (name =~ "*:mean*:vector" OR name =~ "*:packetJitter:vector" OR name =~ "*:bitElapsedTimePerRegion:vector" OR name =~ "*:flowDataRate:vector"))')
-                expressions.append(f'(module =~ {json.dumps(receiver["sink"])} AND name =~ "packets:count")')
+        # V6 uses fixed Ethernet app submodule names. One pattern per role
+        # keeps large-template exports within OS argument limits.
+        if manifest.get('measurement_version', 1)>=6:
+            sources=['**.app[*].source']
+            recorders=['**.app[*].measurementRecorder']
+            sinks=['**.app[*].sink']
+            buffers=['**.macLayer.queue.buffer'] if manifest.get('buffers') else []
+        else:
+            sources=[m['source'] for m in manifest['flow_modules'].values()]
+            receivers=[r for m in manifest['flow_modules'].values() for r in m['receivers'].values()]
+            recorders=[r['recorder'] for r in receivers]
+            sinks=[r['sink'] for r in receivers]
+            buffers=[b['module'] for b in manifest.get('buffers',[])]
+        for source in sources:
+            expressions.append(f'(module =~ {json.dumps(source)} AND (name =~ "packetLengths:vector" OR name =~ "packets:count"))')
+        for recorder in recorders:
+            expressions.append(f'(module =~ {json.dumps(recorder)} AND (name =~ "*:mean*:vector" OR name =~ "*:packetJitter:vector" OR name =~ "*:bitElapsedTimePerRegion:vector" OR name =~ "*:flowDataRate:vector"))')
+        for sink in sinks:
+            expressions.append(f'(module =~ {json.dumps(sink)} AND name =~ "packets:count")')
+        if manifest.get('burst_identity'):
+            expressions.append('(name =~ "burstId:vector" OR name =~ "memberIndex:vector")')
         expressions.append('(module =~ "**.macLayer.queue.**" AND (name =~ "queueLength:**" OR name =~ "queueingTime:vector" OR name =~ "numCredits:vector" OR name =~ "droppedPacketsQueueOverflow:count"))')
-        for buffer in manifest.get('buffers',[]):
-            expressions.append(f'(module =~ {json.dumps(buffer["module"])} AND (name =~ "bufferLength:*" OR name =~ "bufferBitLength:*" OR name =~ "droppedPacketsQueueOverflow:count" OR name =~ "addedPackets:count"))')
+        for buffer in buffers:
+            expressions.append(f'(module =~ {json.dumps(buffer)} AND (name =~ "bufferLength:*" OR name =~ "bufferBitLength:*" OR name =~ "droppedPacketsQueueOverflow:count" OR name =~ "addedPackets:count"))')
         expressions.append('(name =~ "busy:vector")')
         if manifest.get('link_occupancy',{}).get('enabled'):
             expressions.append('(module =~ "**.phyLayer.transmitter" AND (name =~ "transmitting:vector" OR name =~ "*:flowTransmissionTime:vector" OR name =~ "propagationTime"))')
@@ -35,8 +52,9 @@ def export_filter(manifest):
 
 
 def export_command(tool, inputs, output, manifest):
+    precision=17 if manifest.get('evaluation_contract') in COHORT_CONTRACTS else 15
     return [str(tool), 'export', '-F', 'JSON', '-T', 'sv', '-f', export_filter(manifest),
-            '-x', 'pythonFlavoured=false', '-x', 'indentSize=0', '-x', 'precision=15',
+            '-x', 'pythonFlavoured=false', '-x', 'indentSize=0', '-x', f'precision={precision}',
             '-o', str(output), *map(str, inputs)]
 
 

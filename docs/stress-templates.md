@@ -1,4 +1,4 @@
-# Small CBS stress templates (11–15)
+# CBS stress templates (11–17)
 
 These five templates extend the small chain, star, ring, tree and ladder families without changing any of the existing ten template JSON files. Their end devices and physical connections match the corresponding small model. There are still only three queues per egress port: Class A (queue 2, CBS), Class B (queue 1, CBS) and best effort (queue 0, no CBS). Switches remain strict priority with no CBS.
 
@@ -26,9 +26,20 @@ Static checks verify that an alternative allocation of **50% to A and 40% to B**
 
 These cases test whether optimizers can repair B under-reservation while retaining A deadlines, reducing latency and leaving service for best effort. The objective still enforces deadlines for all three traffic classes. Compare convergence, deadline-miss reduction, feasibility rate and held-out results rather than assuming every model has a proven feasible optimum.
 
+## Scaled stress ladders
+
+| Template | End devices | Switches | Links | Flows | Active CBS variables | Simulation / warm-up |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 16 Stress ladder | 24 | 16 | 46 | 72 | 48 | 1 s / 60 ms |
+| 17 Stress ladder | 48 | 32 | 94 | 144 | 96 | 1 s / 60 ms |
+
+These ladders keep the per-device workload, deadlines, 10 Mb/s access links and 72-packet shared buffers of template 15. Static routes carry traffic on every rail link and rung. The paths stay within five links, including the two access links, and the estimated busiest output stays at 78.1% of its link rate. The design seeds are 2416 and 2417.
+
+At the 1 s horizon with those seeds, the baseline allocation of 80% to A and 15% to B missed deadlines and dropped units in both networks. A fixed allocation of 50% to A and 40% to B produced zero scored deadline misses and zero scored drops in both Cmdenv runs. Mean latency across flows at that allocation was 6.657 ms for template 16 and 6.633 ms for template 17.
+
 ## Use and regenerate
 
-Reload the GUI, load a template numbered 11–15, save it under a new simulation name and select that model in a campaign. Summary retention is recommended to avoid keeping per-packet outputs across thousands of evaluations. Existing saved models and campaigns are unchanged.
+Load a template numbered 11–17 in the GUI, save it under a simulation name and select it in a campaign. Summary retention limits the storage used by per-packet outputs.
 
 ```bash
 python3 scripts/generate_research_templates.py --only-stress
@@ -36,4 +47,4 @@ python3 scripts/generate_research_templates.py --only-stress --check
 PYTHONPATH=backend python3 -m pytest -q tests/test_stress_templates.py
 ```
 
-`--only-stress` leaves templates 01–10 untouched. The full generator/check also supports all fifteen models. The existing small catalogue's selection of both CBS queues, including inactive classes, is preserved by the generator; stress variants make both classes active at every end device.
+`--only-stress` regenerates templates 11–17. The full generator/check supports all seventeen models. Both CBS queues on every stress-template end device carry traffic and are selected for optimization.

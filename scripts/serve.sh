@@ -22,7 +22,7 @@ if [[ "$plain" == 0 && ( -z "${OPP_ENV_VERSION:-}" || -z "${OMNETPP_ROOT:-}" ) ]
     if [[ -n "${TSN_DATA_DIR:-}" ]]; then printf -v command '%s TSN_DATA_DIR=%q' "$command" "$TSN_DATA_DIR"; fi
     command+=' bash scripts/serve.sh --plain'
     if [[ "$check_only" == 1 ]]; then command+=' --check'; fi
-    exec opp_env run inet-4.7.0 --no-build -c "$command"
+    exec bash scripts/run-opp-env.sh "$command"
 fi
 backend_args=()
 if [[ "$check_only" == 1 ]]; then backend_args+=(--check); fi

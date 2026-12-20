@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { VueFlow } from '@vue-flow/core'
-import type { Node as GraphNode, Edge } from '@vue-flow/core'
+import { Handle, Position, VueFlow, useVueFlow } from '@vue-flow/core'
+import type { Node as GraphNode, Edge, NodeDragEvent } from '@vue-flow/core'
 import OptimizationCampaign from './OptimizationCampaign.vue'
 import LatencyAnalysis from './LatencyAnalysis.vue'
 import LinkOccupancyAnalysis from './LinkOccupancyAnalysis.vue'
@@ -9,6 +9,7 @@ import ReceiverSelect from './ReceiverSelect.vue'
 import RouteSelect from './RouteSelect.vue'
 import { queue, normalizeScenario, normalizeTopology } from './types'
 import type { Scenario, Device, Flow, Port } from './types'
+import { NODE_WIDTH, NODE_HEIGHT, topologyLayout } from './topologyLayout'
 const scenario=ref<Scenario>({schema_version:5,ned_name:'Scenario',name:'New scenario',nodes:[],links:[],flows:[],experiment:{duration:1.1,warmup:0,seed:1}})
 const templates=ref<Scenario[]>([]), revisions=ref<any[]>([]), jobs=ref<any[]>([]), capabilities=ref<any>({features:{}})
 const mainTabs=[
@@ -50,9 +51,11 @@ function tabKey(event:KeyboardEvent,index:number,scope:'main'|'build'|'analysis'
  document.getElementById(scope+'-tab-'+tabs[next].id)?.focus()
 }
 const backendHealth=ref<any>(null)
-const backendReady=computed(()=>backendHealth.value?.results_pipeline==='json-v1'&&backendHealth.value?.compiler_version==='3.7')
+const backendReady=computed(()=>backendHealth.value?.results_pipeline==='json-v1'&&backendHealth.value?.compiler_version==='3.9')
 const selected=ref(''), result=ref<any>(null), job=ref<any>(null), message=ref(''), busy=ref(false), file=ref('omnetpp.ini')
 const graphNodes=ref<GraphNode[]>([]), history=ref<string[]>([]), future=ref<string[]>([])
+const layoutMode=ref<'automatic'|'saved'>('automatic'), switchesOnly=ref(false), linkLabels=ref(false)
+const { fitView, zoomIn, zoomOut }=useVueFlow('scenario-topology')
 const flowId=ref(''), chosenRevision=ref(''), chosenTemplate=ref('0'), compareId=ref(''), compared=ref<any>(null)
 const libraryId=ref('')
 const runModelId=ref('draft'), analysisRunId=ref(''), analysisJob=ref<any>(null), analysisLoading=ref(false), analysisError=ref('')
@@ -74,11 +77,38 @@ async function api(path:string, body?:unknown, method='POST'){
  const data=await response.json(); if(!response.ok)throw new Error(data.diagnostics?JSON.stringify(data.diagnostics,null,2):data.error||response.statusText);return data
 }
 function snapshot(){history.value.push(JSON.stringify(scenario.value));history.value=history.value.slice(-40);future.value=[]}
-function syncGraph(){graphNodes.value=scenario.value.nodes.map(n=>({id:n.id,label:n.id+' · '+(n.kind==='switch'?'TSN switch':'End device'),position:{x:n.x,y:n.y},class:n.kind}))}
-function restore(s:Scenario){chosenRevision.value='';localStorage.removeItem('tsn-saved-id');history.value=[];future.value=[];scenario.value=normalizeScenario(s);openNodes.value.clear();openFlows.value.clear();selected.value='';result.value=null;syncGraph()}
+function fitTopology(){
+ if(!graphNodes.value.length||activeTab.value!=='build'||activeBuildTab.value!=='topology')return
+ nextTick(()=>requestAnimationFrame(()=>fitView({padding:0.14,maxZoom:1.25})))
+}
+function syncGraph(){
+ const nodes=scenario.value.nodes.filter(n=>!switchesOnly.value||n.kind==='switch')
+ const positions=layoutMode.value==='automatic'?topologyLayout(nodes,scenario.value.links):null
+ graphNodes.value=nodes.map(n=>({
+  id:n.id,type:'network',data:{label:n.id,kind:n.kind},
+  position:positions?.get(n.id)??{x:n.x,y:n.y},width:NODE_WIDTH,height:NODE_HEIGHT,
+  class:n.kind,ariaLabel:n.id+' · '+(n.kind==='switch'?'TSN switch':'End device')
+ }))
+ fitTopology()
+}
+function restore(s:Scenario){chosenRevision.value='';localStorage.removeItem('tsn-saved-id');history.value=[];future.value=[];scenario.value=normalizeScenario(s);openNodes.value.clear();openFlows.value.clear();selected.value='';result.value=null;layoutMode.value='automatic';switchesOnly.value=false;syncGraph()}
 function undo(){if(!history.value.length)return;future.value.push(JSON.stringify(scenario.value));scenario.value=normalizeScenario(JSON.parse(history.value.pop()!));openFlows.value.clear();syncGraph()}
 function redo(){if(!future.value.length)return;history.value.push(JSON.stringify(scenario.value));scenario.value=normalizeScenario(JSON.parse(future.value.pop()!));openFlows.value.clear();syncGraph()}
-const edges=computed<Edge[]>(()=>scenario.value.links.map(l=>({id:l.id,source:l.a.node,target:l.b.node,label:`${l.bitrate/1e6} Mbps · ${l.length_m} m`,animated:!!Object.values(result.value?.paths?.[flowId.value]||{}).flat().some((h:any)=>h.node===l.a.node&&h.port===l.a.port||h.node===l.b.node&&h.port===l.b.port)})))
+const edges=computed<Edge[]>(()=>{
+ const visible=new Set(graphNodes.value.map(n=>n.id))
+ const switchIds=new Set(scenario.value.nodes.filter(n=>n.kind==='switch').map(n=>n.id))
+ const hops=Object.values(result.value?.paths?.[flowId.value]||{}).flat()
+ return scenario.value.links.filter(l=>visible.has(l.a.node)&&visible.has(l.b.node)).map(l=>{
+  const highlighted=hops.some((h:any)=>h.node===l.a.node&&h.port===l.a.port||h.node===l.b.node&&h.port===l.b.port)
+  return {
+   id:l.id,source:l.a.node,target:l.b.node,type:'straight',
+   label:linkLabels.value?`${l.bitrate/1e6} Mbps · ${l.length_m} m`:undefined,
+   animated:highlighted,class:highlighted?'route-link':switchIds.has(l.a.node)&&switchIds.has(l.b.node)?'backbone-link':'access-link',
+   ariaLabel:`${l.a.node} to ${l.b.node}, ${l.bitrate/1e6} Mbps, ${l.length_m} m`,
+   labelBgBorderRadius:0
+  }
+ })
+})
 function unique(prefix:string,items:{id:string}[]){let i=0;while(items.some(n=>n.id===prefix+i))i++;return prefix+i}
 function addNode(kind:'device'|'switch') {snapshot();const n:Device={id:unique(kind==='device'?'host':'sw',scenario.value.nodes),kind,ports:[],clock_drift_ppm:0,x:100+(scenario.value.nodes.length%4)*210,y:100+Math.floor(scenario.value.nodes.length/4)*120};scenario.value.nodes.push(n);selected.value=n.id;syncGraph()}
 function removeNode(){snapshot();const id=selected.value;scenario.value.nodes=scenario.value.nodes.filter(n=>n.id!==id);scenario.value.links=scenario.value.links.filter(l=>l.a.node!==id&&l.b.node!==id);scenario.value.flows=scenario.value.flows.filter(f=>f.source!==id&&!f.receivers.includes(id));normalizeTopology(scenario.value);openNodes.value.delete(id);selected.value='';syncGraph()}
@@ -101,8 +131,9 @@ function addLink(){
  if(!linkDraft.value.source||!linkDraft.value.target||connectionProblem.value)return
  snapshot();scenario.value.links.push({id:unique('link',scenario.value.links),a:{node:linkDraft.value.source},b:{node:linkDraft.value.target},bitrate:linkDraft.value.bitrate,length_m:linkDraft.value.length_m,delay:linkDraft.value.length_m/200000000})
  normalizeTopology(scenario.value)
+ syncGraph()
 }
-function removeLink(index:number){snapshot();scenario.value.links.splice(index,1);normalizeTopology(scenario.value)}
+function removeLink(index:number){snapshot();scenario.value.links.splice(index,1);normalizeTopology(scenario.value);syncGraph()}
 function toggleNode(id:string,event:Event){if((event.currentTarget as HTMLDetailsElement).open)openNodes.value.add(id);else openNodes.value.delete(id)}
 function toggleFlow(flow:Flow,event:Event){if((event.currentTarget as HTMLDetailsElement).open)openFlows.value.add(flow);else openFlows.value.delete(flow)}
 function removeFlow(index:number){snapshot();openFlows.value.delete(scenario.value.flows[index]);scenario.value.flows.splice(index,1)}
@@ -127,12 +158,27 @@ function addFlow(){snapshot();const f:Flow={id:unique('flow',scenario.value.flow
 function pruneRoutes(f:Flow){for(const receiver of Object.keys(f.routes))if(!f.receivers.includes(receiver))delete f.routes[receiver]}
 function changeSender(f:Flow){f.receivers=f.receivers.filter(n=>n!==f.source);f.routes={}}
 function setRoute(f:Flow,receiver:string,path:string[]|null){if(path)f.routes[receiver]=path;else delete f.routes[receiver]}
-function move(event:any){snapshot();const n=scenario.value.nodes.find(n=>n.id===event.node.id);if(n){n.x=event.node.position.x;n.y=event.node.position.y}}
+function saveGraphPositions(event?:NodeDragEvent){
+ const positions=new Map(graphNodes.value.map(n=>[n.id,n.position]))
+ for(const node of event?.nodes??[])positions.set(node.id,node.position)
+ for(const node of scenario.value.nodes){
+  const position=positions.get(node.id)
+  if(position){node.x=position.x;node.y=position.y}
+ }
+}
+function startMove(){
+ if(layoutMode.value==='automatic')saveGraphPositions()
+ snapshot()
+}
+function move(event:NodeDragEvent){
+ saveGraphPositions(event)
+ layoutMode.value='saved'
+}
 async function action(fn:()=>Promise<void>){busy.value=true;message.value='';try{await fn()}catch(e){message.value=String(e)}finally{busy.value=false}}
 async function compile(){result.value=await api('compile',scenario.value);message.value='Validated and generated. '+result.value.diagnostics.length+' warnings.'}
 async function refresh(){jobs.value=await api('jobs');if(job.value&&!finished.has(job.value.status)){job.value=await api('jobs/'+job.value.id)}}
 async function run(){
- if(!backendReady.value)throw new Error('Restart the Python backend to load Ethernet compiler 3.7 and results engine json-v1 before running simulations.')
+ if(!backendReady.value)throw new Error('Restart the Python backend to load Ethernet compiler 3.9 and results engine json-v1 before running simulations.')
  const id=runModelId.value
  const input=id==='draft'?normalizeScenario(scenario.value):normalizeScenario((await api('scenarios/'+id)).scenario)
  const response=await api('jobs',{scenario:input})
@@ -224,18 +270,16 @@ onUnmounted(()=>clearInterval(timer))
  <div class="app-shell">
   <aside class="sidebar" aria-label="Research workspace navigation">
    <div class="sidebar-heading"><p class="app-name">TSN research</p><p class="muted">OMNeT++ / INET</p></div>
-   <div class="sidebar-navigation">
    <div class="sidebar-tabs main-tabs" role="tablist" aria-label="Workspace sections" aria-orientation="vertical">
-    <button v-for="(tab,index) in mainTabs" :key="tab.id" :id="'main-tab-'+tab.id" role="tab" :aria-controls="tab.id" :aria-selected="activeTab===tab.id" :tabindex="activeTab===tab.id?0:-1" @click="activeTab=tab.id" @keydown="tabKey($event,index,'main')">{{tab.label}}</button>
-   </div>
-   <div v-if="activeTab==='build'" class="build-navigation">
-    <div class="sidebar-tabs build-tabs" role="tablist" aria-label="Build simulation sections" aria-orientation="vertical">
-     <button v-for="(tab,index) in buildTabs" :key="tab.id" :id="'build-tab-'+tab.id" role="tab" :aria-controls="'build-'+tab.id" :aria-selected="activeBuildTab===tab.id" :tabindex="activeBuildTab===tab.id?0:-1" @click="activeBuildTab=tab.id" @keydown="tabKey($event,index,'build')">{{tab.label}}</button>
-    </div>
-   </div>
-   </div>
-   <div v-if="activeTab==='analysis'" class="analysis-navigation">
-    <div class="sidebar-tabs" role="tablist" aria-label="Analysis sections" aria-orientation="vertical"><button v-for="(tab,index) in analysisTabs" :key="tab.id" :id="'analysis-tab-'+tab.id" role="tab" :aria-controls="'analysis-'+tab.id" :aria-selected="activeAnalysisTab===tab.id" :tabindex="activeAnalysisTab===tab.id?0:-1" @click="activeAnalysisTab=tab.id" @keydown="tabKey($event,index,'analysis')">{{tab.label}}</button></div>
+    <template v-for="(tab,index) in mainTabs" :key="tab.id">
+     <button :id="'main-tab-'+tab.id" role="tab" :aria-controls="tab.id" :aria-selected="activeTab===tab.id" :tabindex="activeTab===tab.id?0:-1" @click="activeTab=tab.id" @keydown="tabKey($event,index,'main')">{{tab.label}}</button>
+     <div v-if="tab.id==='build' && activeTab==='build'" class="sidebar-tabs sidebar-subtabs" role="tablist" aria-label="Build simulation sections" aria-orientation="vertical">
+      <button v-for="(subtab,subindex) in buildTabs" :key="subtab.id" :id="'build-tab-'+subtab.id" role="tab" :aria-controls="'build-'+subtab.id" :aria-selected="activeBuildTab===subtab.id" :tabindex="activeBuildTab===subtab.id?0:-1" @click="activeBuildTab=subtab.id" @keydown="tabKey($event,subindex,'build')">{{subtab.label}}</button>
+     </div>
+     <div v-if="tab.id==='analysis' && activeTab==='analysis'" class="sidebar-tabs sidebar-subtabs" role="tablist" aria-label="Analysis sections" aria-orientation="vertical">
+      <button v-for="(subtab,subindex) in analysisTabs" :key="subtab.id" :id="'analysis-tab-'+subtab.id" role="tab" :aria-controls="'analysis-'+subtab.id" :aria-selected="activeAnalysisTab===subtab.id" :tabindex="activeAnalysisTab===subtab.id?0:-1" @click="activeAnalysisTab=subtab.id" @keydown="tabKey($event,subindex,'analysis')">{{subtab.label}}</button>
+     </div>
+    </template>
    </div>
    <div class="sidebar-footer">
     <fieldset class="theme-control"><legend>Appearance</legend><div class="theme-options"><button :aria-pressed="theme==='dark'" @click="theme='dark'">Dark</button><button :aria-pressed="theme==='light'" @click="theme='light'">White</button></div></fieldset>
@@ -246,7 +290,7 @@ onUnmounted(()=>clearInterval(timer))
   <main class="workspace">
    <header class="page-header"><div><h1>{{currentTitle}}</h1><p class="current-simulation">{{displayedScenario?.name?.trim()||(activeTab==='analysis'?'Choose a simulation run':'Unsaved simulation')}}</p></div><p v-if="displayedScenario" class="scenario-summary">{{displayedScenario.nodes.length}} nodes · {{displayedScenario.links.length}} links · {{displayedScenario.flows.length}} flows</p></header>
    <p v-if="message" role="status" class="notice">{{message}}</p>
-   <p v-if="backendHealth&&!backendReady" role="alert" class="notice">Backend restart required: stop the Python server with Ctrl+C, then restart scripts/serve.sh. This frontend requires Ethernet compiler 3.7 and results engine json-v1. Rebuilding Vue does not reload Python code.</p>
+   <p v-if="backendHealth&&!backendReady" role="alert" class="notice">Backend restart required: stop the Python server with Ctrl+C, then restart scripts/serve.sh. This frontend requires Ethernet compiler 3.9 and results engine json-v1. Rebuilding Vue does not reload Python code.</p>
 
    <div v-if="activeTab==='experiment'" id="experiment" role="tabpanel" aria-labelledby="main-tab-experiment" tabindex="0">
   <section class="panel" aria-labelledby="simulation-heading">
@@ -278,8 +322,24 @@ onUnmounted(()=>clearInterval(timer))
    <section id="topology" class="panel">
    <h2>Topology</h2>
    <div class="actions"><button @click="addNode('device')">+ End device</button><button @click="addNode('switch')">+ Switch</button><button :disabled="!history.length" @click="undo">Undo topology edit</button><button :disabled="!future.length" @click="redo">Redo</button><label>Highlight validated flow<select v-model="flowId"><option value="">Choose flow</option><option v-for="f in scenario.flows" :key="f.id" :value="f.id">{{f.id}}</option></select></label></div>
-   <div class="canvas-panel"><VueFlow v-model:nodes="graphNodes" :edges="edges" :nodes-connectable="false" :delete-key-code="null" fit-view-on-init @node-click="({node})=>selectNode(node.id)" @node-drag-stop="move"/><p v-if="!scenario.nodes.length" class="canvas-empty">Add end devices and switches, or load a template in Experiment.</p></div>
-   <p class="muted">Drag nodes to arrange them. Click a node to jump to its settings below. Connect nodes below; the system creates and assigns their ports automatically.</p>
+   <div class="topology-toolbar">
+    <label>Layout<select v-model="layoutMode" @change="syncGraph"><option value="automatic">Automatic topology</option><option value="saved">Saved positions</option></select></label>
+    <label class="check"><input v-model="switchesOnly" type="checkbox" @change="syncGraph">Switches only</label>
+    <label class="check"><input v-model="linkLabels" type="checkbox">Link details</label>
+    <div class="topology-zoom"><button :disabled="!graphNodes.length" @click="zoomOut()" aria-label="Zoom out">−</button><button :disabled="!graphNodes.length" @click="zoomIn()" aria-label="Zoom in">+</button><button :disabled="!graphNodes.length" @click="fitTopology">Fit network</button></div>
+    <div class="topology-legend"><span><i class="legend-switch"></i>Switch</span><span><i class="legend-device"></i>End device</span></div>
+   </div>
+   <div class="canvas-panel">
+    <VueFlow id="scenario-topology" v-model:nodes="graphNodes" :edges="edges" :nodes-connectable="false" :nodes-draggable="!switchesOnly" :delete-key-code="null" :min-zoom="0.03" :max-zoom="2.5" fit-view-on-init @nodes-initialized="fitTopology" @node-click="({node})=>selectNode(node.id)" @node-drag-start="startMove" @node-drag-stop="move">
+     <template #node-network="{data}">
+      <Handle type="target" :position="Position.Top" class="network-handle"/>
+      <div class="network-node-label" :title="data.label"><strong>{{data.label}}</strong><small>{{data.kind==='switch'?'Switch':'End device'}}</small></div>
+      <Handle type="source" :position="Position.Bottom" class="network-handle"/>
+     </template>
+    </VueFlow>
+    <p v-if="!graphNodes.length" class="canvas-empty">{{scenario.nodes.length?'No switches in this network.':'Add end devices and switches, or load a template in Experiment.'}}</p>
+   </div>
+   <p class="muted">Drag the background to pan, scroll to zoom, or use Fit network. Drag nodes to save a custom arrangement. Click a node to open its settings.</p>
   </section>
    <section id="links" class="panel">
    <h2>Ethernet links</h2>

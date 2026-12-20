@@ -1194,7 +1194,7 @@
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 80000000.0,
-              "optimize": true
+              "optimize": false
             }
           ]
         }
@@ -1244,13 +1244,13 @@
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 15000000.0,
-              "optimize": true
+              "optimize": false
             },
             {
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 80000000.0,
-              "optimize": true
+              "optimize": false
             }
           ]
         }
@@ -1300,7 +1300,7 @@
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 15000000.0,
-              "optimize": true
+              "optimize": false
             },
             {
               "shaper": "cbs",
@@ -1412,13 +1412,13 @@
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 15000000.0,
-              "optimize": true
+              "optimize": false
             },
             {
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 80000000.0,
-              "optimize": true
+              "optimize": false
             }
           ]
         }
@@ -1468,7 +1468,7 @@
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 15000000.0,
-              "optimize": true
+              "optimize": false
             },
             {
               "shaper": "cbs",
@@ -1530,7 +1530,7 @@
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 80000000.0,
-              "optimize": true
+              "optimize": false
             }
           ]
         }
@@ -1580,13 +1580,13 @@
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 15000000.0,
-              "optimize": true
+              "optimize": false
             },
             {
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 80000000.0,
-              "optimize": true
+              "optimize": false
             }
           ]
         }
@@ -1636,7 +1636,7 @@
               "shaper": "cbs",
               "capacity": 128,
               "idle_slope": 15000000.0,
-              "optimize": true
+              "optimize": false
             },
             {
               "shaper": "cbs",

@@ -1,4 +1,5 @@
 """Serial, persistent Cmdenv jobs. No simulation process is launched by the browser."""
+from contextlib import closing, contextmanager
 import json
 import re
 import os
@@ -21,10 +22,16 @@ WORKSPACE=ROOT.parent
 DATA=Path(os.environ.get('TSN_DATA_DIR',ROOT/'var')).resolve()
 DATA.mkdir(parents=True,exist_ok=True)
 DB=DATA/'designer.sqlite3'
+_database_lock = threading.Lock()
 
+@contextmanager
 def connect():
-    db=sqlite3.connect(DB); db.row_factory=sqlite3.Row
-    return db
+    # A threaded API read can otherwise hold a rollback-journal read lock
+    # while the simulation worker tries to commit a job status change.
+    with _database_lock, closing(sqlite3.connect(DB, timeout=30)) as db:
+        db.row_factory = sqlite3.Row
+        with db:
+            yield db
 
 def init(recover=False):
     with connect() as db:
@@ -62,18 +69,22 @@ def update(job_id,status,error=None):
 def environment_command(script):
     if os.environ.get('OPP_ENV_VERSION') and os.environ.get('OMNETPP_ROOT'):
         return ['bash','-c',script]
-    return ['opp_env','run','inet-4.7.0','--no-build','-c',script]
+    return ['bash',str(ROOT/'scripts/run-opp-env.sh'),script]
 
-def simulation_script(bundle):
+def simulation_script(bundle, observer_library=None):
     inet=Path(os.environ.get('INET_ROOT',WORKSPACE/'inet-4.7.0'))
     omnet=Path(os.environ.get('OMNETPP_ROOT',WORKSPACE/'omnetpp-6.4.0'))
     excludes=';'.join((inet/'.nedexclusions').read_text().splitlines())
     args=[str(omnet/'bin/opp_run'),'-u','Cmdenv','-l',str(inet/'src/INET'),'-n',f'{inet}/src:{bundle}/ned','-f',str(bundle/'omnetpp.ini'),'--result-dir='+str(bundle/'results')]
-    if (bundle/'manifest.json').exists() and json.loads((bundle/'manifest.json').read_text()).get('confirmed_queue_drops'):
+    manifest=json.loads((bundle/'manifest.json').read_text()) if (bundle/'manifest.json').exists() else {}
+    if manifest.get('confirmed_queue_drops') or manifest.get('burst_identity'):
         from .drops import ensure_observer
-        args += ['-l',str(ensure_observer()),'-n',f'{inet}/src:{bundle}/ned:{ROOT}/src']
+        args += ['-l',str(observer_library or ensure_observer()),'-n',f'{inet}/src:{bundle}/ned:{ROOT}/src']
     if excludes: args+=['-x',excludes]
-    return shlex.join(args)
+    # Resolve observer dependencies in the active runtime, even if the build
+    # embedded a path from another workspace or a temporary symlink.
+    library_path=shlex.quote(f'{inet}/src:{omnet}/lib')
+    return f'export LD_LIBRARY_PATH={library_path}' + '${LD_LIBRARY_PATH:+:"$LD_LIBRARY_PATH"}; exec ' + shlex.join(args)
 
 _lock=threading.Lock(); _processes={}; _cancelled=set()
 
@@ -94,7 +105,7 @@ def cancel(job_id):
         threading.Thread(target=kill,daemon=True).start()
     update(job_id,'cancelled')
 
-def submit(s,candidates=None,retention='full'):
+def prepare_job(s,candidates,retention,observer_library=None):
     if retention not in ['summary','full']:raise ValueError('Unknown result retention policy')
     s=s.model_copy(deep=True)
     if retention=='summary':s.experiment.record_link_occupancy=False
@@ -102,11 +113,17 @@ def submit(s,candidates=None,retention='full'):
     id=uuid.uuid4().hex; bundle=DATA/'runs'/id; bundle.mkdir(parents=True)
     for name,text in result['files'].items():
         dest=bundle/name; dest.parent.mkdir(parents=True,exist_ok=True); dest.write_text(text+'\n' if not text.endswith('\n') else text)
-    script=simulation_script(bundle)
-    (bundle/'command.txt').write_text(shlex.join(environment_command(script))+'\n')
+    script=simulation_script(bundle,observer_library)
+    command=['bash','-c',script] if observer_library is not None else environment_command(script)
+    (bundle/'command.txt').write_text(shlex.join(command)+'\n')
     body=dict(scenario=json.loads(result['files']['scenario.json']),manifest=result['manifest'],retention=retention)
     with connect() as db: db.execute('INSERT INTO jobs VALUES (?,?,?,?,?)',(id,time.time(),'queued',None,json.dumps(body)))
-    threading.Thread(target=work,args=(id,bundle,body),daemon=True).start()
+    return id,bundle,body,command
+
+
+def submit(s,candidates=None,retention='full'):
+    id,bundle,body,command=prepare_job(s,candidates,retention)
+    threading.Thread(target=work,args=(id,bundle,body,command),daemon=True).start()
     return id
 
 def write_json(path, data):
@@ -151,19 +168,32 @@ def execute(id, bundle, command, log_name):
         except subprocess.TimeoutExpired:
             os.killpg(proc.pid,signal.SIGKILL); proc.wait()
             raise RuntimeError('Process exceeded two-hour wall time limit')
+        except BaseException:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid,signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+            raise
         finally: _processes.pop(id,None)
     timing_path=bundle/'timings.json'
     timings=json.loads(timing_path.read_text()) if timing_path.exists() else {}
     elapsed=time.monotonic()-execution_started
     timings['simulation_seconds' if log_name=='run.log' else 'export_seconds']=elapsed
+    error_detail=''
     if log_name=='run.log':
-        event_times=re.findall(r'Elapsed:\s*([0-9.eE+\-]+)s', (bundle/log_name).read_text(errors='replace'))
+        run_log=(bundle/log_name).read_text(errors='replace')
+        event_times=re.findall(r'Elapsed:\s*([0-9.eE+\-]+)s',run_log)
         if event_times:
             timings['event_loop_seconds']=float(event_times[-1])
             timings['launch_setup_shutdown_seconds']=max(0,elapsed-float(event_times[-1]))
         timings['environment_mode']='inherited_opp_env' if os.environ.get('OPP_ENV_VERSION') and os.environ.get('OMNETPP_ROOT') else 'opp_env_per_run'
+        if code:
+            errors=re.findall(r'^<!> Error:[ \t]*(.+)$',run_log,re.MULTILINE)
+            if errors:error_detail=': '+errors[-1].strip()
     write_json(timing_path,timings)
-    if code: raise RuntimeError(f'Process exited with code {code}; see {log_name}')
+    if code: raise RuntimeError(f'Process exited with code {code}{error_detail}; see {log_name}')
 
 
 def process_results(id,bundle,body,recovered=False,started=None):
@@ -232,17 +262,17 @@ def fail(id,bundle,exc):
     update(id,'failed',f'{name.capitalize()} failed: {exc}')
 
 
-def work(id,bundle,body):
+def work(id,bundle,body,command=None):
     with _lock:
         if id in _cancelled:
             _cancelled.discard(id); return
         started=time.monotonic()
-        write_json(bundle/'timings.json',dict(queue_wait_seconds=max(0,time.time()-job(id)['created'])))
         try:
+            write_json(bundle/'timings.json',dict(queue_wait_seconds=max(0,time.time()-job(id)['created'])))
             update(id,'validating')
             Scenario.model_validate(body['scenario'])
             update(id,'running'); pipeline_step(bundle,'simulation','running')
-            execute(id,bundle,environment_command(simulation_script(bundle)),'run.log')
+            execute(id,bundle,command or environment_command(simulation_script(bundle)),'run.log')
             if id in _cancelled: return
             if not simulation_finished(bundle):
                 raise RuntimeError('Simulation did not confirm its configured time horizon')

@@ -288,12 +288,6 @@ class SmallBuilder(Builder):
         for link in s.links:
             for ep in [link.a,link.b]:next(n for n in s.nodes if n.id==ep.node).ports[ep.port].vlans=[10]
         end_station_queues(s)
-        # Preserve the existing small catalogue's explicit selection of both
-        # CBS variables on every end device, including inactive classes.
-        for node in s.nodes:
-            if node.kind=='device':
-                for port in node.ports:
-                    for queue in port.queues:queue.optimize=queue.shaper=='cbs'
         switches=sum(n.kind=='switch' for n in s.nodes)
         s.name=f'{PROFILES.index(self.profile)+1:02d} {self.profile.name} | {self.profile.groups} devices, {switches} switches, {len(s.flows)} flows'
         return s
@@ -305,6 +299,13 @@ STRESS_PROFILES = [
     Profile('13-stress-ring.json', 'Stress ring: sustained class competition', 'StressRing', 10, 'stress_ring', .30, .06, 2413, 'Larger bursts and faster best-effort traffic compete with CBS reservations.'),
     Profile('14-stress-tree.json', 'Stress tree: deep-path bursts', 'StressTree', 11, 'stress_tree', .30, .06, 2414, 'Longer paths, larger payloads and tight Class A/B deadlines.'),
     Profile('15-stress-ladder.json', 'Stress ladder: high offered load', 'StressLadder', 12, 'stress_ladder', .30, .06, 2415, 'High-load 10 Mb/s access links and phase-aligned bursts across a ladder fabric.'),
+]
+
+SCALED_LADDER_PROFILES = [
+    Profile('16-stress-ladder-24.json', 'Stress ladder: 24 end devices', 'StressLadder24', 24, 'stress_ladder', 1.0, .06, 2416,
+            'Eight rungs with 48 active CBS parameters and traffic on both rails.'),
+    Profile('17-stress-ladder-48.json', 'Stress ladder: 48 end devices', 'StressLadder48', 48, 'stress_ladder', 1.0, .06, 2417,
+            'Sixteen rungs with 96 active CBS parameters and traffic on both rails.'),
 ]
 
 # (A burst size, A payload, A period, A deadline,
@@ -328,19 +329,25 @@ class StressBuilder(SmallBuilder):
             if link['a']['node'].startswith('Host') or link['b']['node'].startswith('Host'):
                 link['bitrate'] = 10e6
 
-    def build_traffic(self):
+    def sender_traffic(self, index, target, phase, route=None):
         ab,ap,at,ad,bb,bp,bt,bd,et,ed = STRESS_SETTINGS[self.profile.topology]
+        source = f'Host{index:02d}'
+        self.flow(f'class_a_{index:02d}',source,[target],3,10,ap,at,ad,burst=ab,burst_period=at,start=phase)
+        self.flow(f'class_b_{index:02d}',source,[target],2,10,bp,bt,bd,burst=bb,burst_period=bt,start=phase)
+        self.flow(f'best_effort_{index:02d}',source,[target],0,10,1000,et,ed,start=phase)
+        if route is not None:
+            for flow in self.flows[-3:]:
+                flow['routes'] = {target: [source, *route, target]}
+
+    def build_traffic(self):
         count = self.profile.groups
         for i in range(count):
-            source = f'Host{i:02d}'
             offset = count//2-1 if self.profile.topology=='stress_chain' else count//2
             target = f'Host{(i+offset)%count:02d}'
             # A permutation of receivers prevents an intrinsically overloaded
             # many-to-one sink; burst competition still occurs along the paths.
             phase = 0 if self.profile.topology in ['stress_star','stress_ladder'] else (i%3)*.0003
-            self.flow(f'class_a_{i:02d}',source,[target],3,10,ap,at,ad,burst=ab,burst_period=at,start=phase)
-            self.flow(f'class_b_{i:02d}',source,[target],2,10,bp,bt,bd,burst=bb,burst_period=bt,start=phase)
-            self.flow(f'best_effort_{i:02d}',source,[target],0,10,1000,et,ed,start=phase)
+            self.sender_traffic(i, target, phase)
         if self.profile.topology=='stress_ring':
             self.flow('ring_neighbor','Host04',['Host05'],3,10,256,.005,.0075,start=0)
 
@@ -362,8 +369,40 @@ class StressBuilder(SmallBuilder):
         return s
 
 
-# Five preserved large topologies, five compact models and five stress variants.
-PROFILES += SMALL_PROFILES + STRESS_PROFILES
+class ScaledStressLadderBuilder(StressBuilder):
+    def build_topology(self):
+        rungs = self.profile.groups // 3
+        for index in range(2 * rungs):
+            rail, rung = divmod(index, rungs)
+            self.node(f'Sw{index:02d}', 'switch', 250 + rung * 500, 300 + rail * 650)
+            if rung:
+                self.link(f'Sw{index - 1:02d}', f'Sw{index:02d}', bitrate=100e6, vlans=[10])
+            if rail:
+                self.link(f'Sw{rung:02d}', f'Sw{index:02d}', bitrate=100e6, vlans=[10])
+        for index in range(self.profile.groups):
+            group, rung = divmod(index, rungs)
+            switch = rungs + rung if group == 1 else rung
+            self.node(f'Host{index:02d}', 'device', 250 + rung * 500 + (group - 1) * 145,
+                      1150 if group == 1 else 100)
+            self.link(f'Host{index:02d}', f'Sw{switch:02d}', bitrate=10e6, vlans=[10],
+                      length=self.rng.choice([2, 5, 10]))
+
+    def build_traffic(self):
+        rungs = self.profile.groups // 3
+        # Visit even rungs going out and odd rungs returning. This cycle uses
+        # every rail link while keeping each source within two rungs of its target.
+        order = list(range(0, rungs, 2)) + list(reversed(range(1, rungs, 2)))
+        for rung, target_rung in zip(order, order[1:] + order[:1]):
+            self.sender_traffic(rung, f'Host{rungs + rung:02d}', phase=0)
+            self.sender_traffic(2 * rungs + rung, f'Host{2 * rungs + target_rung:02d}', phase=0)
+            # Use the lower rail before crossing so both rails carry traffic.
+            step = 1 if target_rung > rung else -1
+            route = [f'Sw{rungs + index:02d}' for index in range(rung, target_rung + step, step)]
+            self.sender_traffic(rungs + rung, f'Host{target_rung:02d}', phase=0,
+                                route=[*route, f'Sw{target_rung:02d}'])
+
+
+PROFILES += SMALL_PROFILES + STRESS_PROFILES + SCALED_LADDER_PROFILES
 
 
 def describe(s, result):
@@ -395,9 +434,16 @@ def describe(s, result):
 
 def generate(seed_base=None, only_stress=False):
     for profile in PROFILES:
-        if only_stress and profile not in STRESS_PROFILES:continue
+        if only_stress and not profile.topology.startswith('stress_'):continue
         seed = profile.seed if seed_base is None else seed_base + PROFILES.index(profile)
-        builder = StressBuilder if profile.topology.startswith('stress_') else SmallBuilder if profile.topology.startswith('small_') else Builder
+        if profile in SCALED_LADDER_PROFILES:
+            builder = ScaledStressLadderBuilder
+        elif profile.topology.startswith('stress_'):
+            builder = StressBuilder
+        elif profile.topology.startswith('small_'):
+            builder = SmallBuilder
+        else:
+            builder = Builder
         scenario = builder(profile, seed).scenario()
         result = compile_scenario(scenario)
         yield profile, scenario, result, describe(scenario, result)
@@ -407,7 +453,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Verify committed templates without writing')
     parser.add_argument('--seed-base', type=int, help='Regenerate frozen design inputs from another deterministic seed base')
-    parser.add_argument('--only-stress', action='store_true', help='Generate/check only templates 11–15, preserving existing models')
+    parser.add_argument('--only-stress', action='store_true', help='Generate/check only stress templates 11–17')
     args = parser.parse_args()
     mismatches = []
     for profile, scenario, result, info in generate(args.seed_base,args.only_stress):

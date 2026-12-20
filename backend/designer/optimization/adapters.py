@@ -6,6 +6,8 @@ from functools import wraps
 import numpy as np
 
 ALGORITHMS=['bo','ga','cmaes','pso','de','random']
+INITIALIZATION_VERSION='shared-center-v1'
+INITIALIZATION_OPTIONS={'x0','sampling','initial','initialization','n_sample_points','eval_initial_x'}
 
 def dependencies(algorithms):
     names=['numpy']
@@ -34,9 +36,14 @@ def isolated_rng(method):
 class Adapter:
     @isolated_rng
     def __init__(self, name, dimension, seed, budget, options=None):
+        if set(options or {}) & INITIALIZATION_OPTIONS:raise ValueError('The campaign controls the shared starting configuration')
         self.name=name;self.rng=np.random.default_rng(seed);self.pending=None
-        self.settings=dict(name=name,dimension=dimension,seed=seed,options=options or {})
+        self.settings=dict(name=name,dimension=dimension,seed=seed,options=options or {},initialization=INITIALIZATION_VERSION,starting_proposal=[.5]*dimension)
         self.dimension=dimension
+        self.start_point=np.full(dimension,.5)
+        self.start_score=None
+        self.initial_batch=True
+        self.reuse_start=False
         if name=='bo':
             from skopt import Optimizer
             settings=dict(base_estimator='GP',n_initial_points=min(20,budget),acq_func='EI',acq_optimizer='sampling',acq_optimizer_kwargs={'n_points':2048},random_state=seed)
@@ -58,17 +65,53 @@ class Adapter:
 
     @isolated_rng
     def ask(self):
+        if self.start_score is None:return [self.start_point.tolist()]
         if self.name=='random':return self.rng.random((1,self.dimension)).tolist()
         if self.name=='bo':return [self.engine.ask()]
         if not self.engine.has_next():return []
         self.pending=self.engine.ask()
         if self.pending is None:return []
+        if self.initial_batch:
+            # Keep the native initial population, replacing one member with the
+            # common point whose score was already measured by this trial.
+            self.pending[0].set('X',self.start_point.copy())
+            self.reuse_start=True
+            self.initial_batch=False
+            if len(self.pending)==1:
+                self._tell_population([self.start_score],0)
+                self.reuse_start=False
+                if not self.engine.has_next():return []
+                self.pending=self.engine.ask()
+                return [] if self.pending is None else self.pending.get('X').tolist()
+            return self.pending.get('X')[1:].tolist()
         return self.pending.get('X').tolist()
+
+    def _tell_population(self,scores,new_evaluations):
+        self.pending.set('F',np.asarray(scores).reshape(-1,1))
+        self.pending.set('G',np.empty((len(scores),0)))
+        self.pending.set('H',np.empty((len(scores),0)))
+        for individual in self.pending:individual.evaluated.update(['F','G','H'])
+        self.engine.evaluator.n_eval+=new_evaluations
+        self.engine.tell(infills=self.pending)
+        self.pending=None
 
     @isolated_rng
     def tell(self, proposals, scores):
+        if self.start_score is None:
+            if proposals!=[self.start_point.tolist()] or len(scores)!=1:raise ValueError('First feedback must evaluate the common starting configuration')
+            self.start_score=float(scores[0])
+            if self.name=='bo':self.engine.tell(self.start_point.tolist(),self.start_score)
+            elif self.name=='cmaes':
+                # LocalSearch initializes CMA-ES by evaluating x0. Supply the
+                # common evaluation rather than requesting a second simulation.
+                self.pending=self.engine.ask()
+                if len(self.pending)!=1 or not np.array_equal(self.pending[0].X,self.start_point):raise ValueError('CMA-ES initialization differs from the common point')
+                self._tell_population([self.start_score],1)
+                self.initial_batch=False
+            elif self.name!='random':self.engine.evaluator.n_eval=1
+            return
         if self.name=='bo':self.engine.tell(proposals[0],scores[0])
         elif self.name!='random':
-            self.pending.set('F',np.asarray(scores).reshape(-1,1));self.pending.set('G',np.empty((len(scores),0)));self.pending.set('H',np.empty((len(scores),0)))
-            for individual in self.pending:individual.evaluated.update(['F','G','H'])
-            self.engine.tell(infills=self.pending);self.pending=None
+            values=[self.start_score]+scores if self.reuse_start else scores
+            self.reuse_start=False
+            self._tell_population(values,len(scores))

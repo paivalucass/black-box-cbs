@@ -102,22 +102,27 @@ def test_native_multicast_metrics_keep_burst_samples_and_receivers_separate(tmp_
     f.receivers=['listener','background'];f.sending_mode='burst';f.burst_size=3
     s.experiment.warmup=.001
     m=compile_scenario(s)['manifest'];mods=m['flow_modules'][f.id]
-    vectors=[dict(module=mods['source'],name='packetLengths:vector',time=[0,.001,.001,.001],value=[1000]*4)]
+    vectors=[dict(module=mods['source'],name='packetLengths:vector',time=[0]*3+[.001]*3,value=[1000]*6)]
+    vectors.extend(dict(module=mods['source'],name=name,time=[0]*3+[.001]*3,value=values)
+        for name,values in [('burstId:vector',[0]*3+[1]*3),('memberIndex:vector',[0,1,2]*2)])
     for receiver,delays in [('listener',[.0001,.0002,.0003]),('background',[.0004,.0006])]:
         module=mods['receivers'][receiver]['recorder']
+        vectors.extend(dict(module=module,name=name,time=[.00105]+[.001+d for d in delays],value=values)
+            for name,values in [('burstId:vector',[0]+[1]*len(delays)),('memberIndex:vector',[2]+list(range(len(delays))))])
         # A pre-warm-up generation arriving after warm-up must be excluded.
         vectors.append(dict(module=module,name='control:meanBitElapsedTimePerPacket:vector',time=[.00105]+[.001+d for d in delays],value=[.00105]+delays))
         vectors.append(dict(module=module,name='control:meanTotalBitQueueingTimePerPacket:vector',time=[.00105]+[.001+d for d in delays],value=[0]+[d/2 for d in delays]))
     path=tmp_path/'native.json';path.write_text(json.dumps({'one':{'vectors':vectors}}))
     result=extract(path,s,m)
     listener=result['flows']['control@listener'];other=result['flows']['control@background']
-    assert (listener['generated'],listener['received'],other['received'])==(3,3,2)
+    assert (listener['generated'],listener['received'],other['received'])==(1,1,0)
     assert other['missing_at_horizon']==1
-    assert listener['latency_seconds']['mean']==pytest.approx(.0002)
-    assert listener['ipdv_seconds']['mean']==pytest.approx(.0001)
-    assert listener['delay_breakdown_seconds']['queueing']['mean']==pytest.approx(.0001)
+    assert listener['latency_seconds']['mean']==pytest.approx(.0003)
+    assert listener['ipdv_seconds']['mean'] is None
+    assert listener['delay_breakdown_seconds']['queueing']['mean']==pytest.approx(.00015)
     assert listener['duplicates'] is None and listener['out_of_order'] is None
-    assert listener['deadline_denominator']==3 and other['deadline_misses']==1
+    assert listener['deadline_denominator']==1 and other['deadline_misses']==1
+    assert other['packet_diagnostics']['received']==2
 
 
 def test_native_zero_receptions_and_missing_instrumentation(tmp_path):
@@ -173,7 +178,7 @@ def test_sample_and_burst_native_execution(filename,tmp_path,monkeypatch):
     log=tmp_path/'runs'/job_id/'run.log'
     assert job['status']=='completed',(job['error'],log.read_text(errors='replace') if log.exists() else '')
     metrics=json.loads((tmp_path/'runs'/job_id/'metrics.json').read_text())
-    assert metrics['measurement_version']==3
+    assert metrics['measurement_version']==6
     assert metrics['link_occupancy']['available'],metrics['link_occupancy'].get('reason')
     assert not metrics['link_occupancy']['partial']
     assert any(d['packet_count']>0 for d in metrics['link_occupancy']['directions'])

@@ -1,6 +1,6 @@
 # Research network templates
 
-The template menu contains fifteen models: five preserved large topologies, five small models and five constrained stress variants. See [stress profiles 11–15](stress-templates.md) for the additional burst, deadline and bandwidth settings. The table below lists the original ten models. All fifteen place CBS only on end-device egress ports. Switches have strict-priority queues without CBS. Load a template and save a new named simulation to use these settings; existing saved models, historical runs and the supplied automotive reference are not migrated.
+The template menu contains seventeen models: five large topologies, five small models, five constrained stress variants and two scaled stress ladders. The table below lists the first ten models. All templates place CBS only on end-device egress ports, and switches use strict priority. See [stress profiles 11–17](stress-templates.md) for the other seven models and their workloads.
 
 ## Catalogue
 
@@ -13,11 +13,11 @@ End-device counts exclude switches. Flows count source streams, not multicast re
 | 03 Redundant backbone ring | 64 | 16 | 92 | 264 | 96 | 96 |
 | 04 Leaf–spine compute fabric | 96 | 16 | 144 | 396 | 144 | 144 |
 | 05 Cascaded bottlenecks | 48 | 12 | 59 | 198 | 72 | 72 |
-| 06 Small four-switch chain | 8 | 4 | 11 | 10 | 4 | 16 |
-| 07 Small aggregation star | 9 | 5 | 13 | 11 | 4 | 18 |
-| 08 Small six-switch ring | 10 | 6 | 16 | 13 | 4 | 20 |
-| 09 Small seven-switch tree | 11 | 7 | 17 | 13 | 5 | 22 |
-| 10 Small eight-switch ladder | 12 | 8 | 22 | 14 | 5 | 24 |
+| 06 Small four-switch chain | 8 | 4 | 11 | 10 | 4 | 7 |
+| 07 Small aggregation star | 9 | 5 | 13 | 11 | 4 | 7 |
+| 08 Small six-switch ring | 10 | 6 | 16 | 13 | 4 | 9 |
+| 09 Small seven-switch tree | 11 | 7 | 17 | 13 | 5 | 9 |
+| 10 Small eight-switch ladder | 12 | 8 | 22 | 14 | 5 | 9 |
 
 The small networks use 100 Mb/s links and VLAN 10, with sparse periodic and burst traffic. Every end device sends at least one stream. Host00 generates competing Class A, Class B and best-effort streams to exercise all three of its output queues. One additional neighboring flow exercises the otherwise-unused ring edge. Static route validation confirms that every physical link in all ten templates carries configured traffic. Physical cycles use loop-free static forwarding, not flooding or failure-recovery protocols.
 
@@ -33,7 +33,7 @@ Every end-device output port has exactly three queues:
 | 1 / Class B | PCP 2 | CBS | 15% of port link rate |
 | 0 / Best effort | PCP 0–1 | Strict priority, no CBS | Not applicable |
 
-The PCP→class mapping is `[0, 0, 1, 2, 2, 2, 2, 2]`; class→queue is `[0, 1, 2]`. Higher queue indices retain higher priority. Initial CBS reservations sum to 95% per device port. Each port now has one shared INET PacketBuffer: 384 packets in templates 01–10, or 72 in stress templates, preserving the former total storage. Individual queue capacities are retained for legacy-mode conversion but are inactive in shared mode. See [shared buffers](shared-buffers.md). In the large templates, only CBS queues carrying configured traffic are marked for optimization; the small templates select both CBS queues on every device, preserving their saved settings. In the large models, inactive CBS queues retain their fixed reservation. Consequently a port with only one optimized queue still accounts for the other queue's fixed reservation in campaign bounds.
+The PCP→class mapping is `[0, 0, 1, 2, 2, 2, 2, 2]`; class→queue is `[0, 1, 2]`. Higher queue indices retain higher priority. Initial CBS reservations sum to 95% per device port. Each port now has one shared INET PacketBuffer: 384 packets in templates 01–10, or 72 in stress templates, preserving the former total storage. Individual queue capacities are retained for legacy-mode conversion but are inactive in shared mode. See [shared buffers](shared-buffers.md). Templates mark CBS queues for optimization when a configured flow uses them. CBS queues without traffic retain a fixed reservation that counts toward the campaign's port cap.
 
 Switch ports use the same three-class mapping and three queues, all strict priority, with no CBS shaper or selected optimization variables. All emitted CBS idleSlope parameters belong to end devices. This profile is a catalogue choice; the general editor/compiler and legacy regression/reference models continue to support their existing configurations.
 
@@ -69,7 +69,7 @@ python3 scripts/generate_research_templates.py --seed-base 3000
 PYTHONPATH=backend python3 -m pytest -q tests/test_research_templates.py tests/test_native_compiler.py
 ```
 
-The default seeds are 2401–2415. `--seed-base 3000` uses 3000–3014 and regenerates all fifteen JSON files. `--check` verifies committed JSON without changing it. The generator compiles each model and prints counts, resolved-link use and nominal loads. It does not run Cmdenv or change saved simulations. Design seeds freeze traffic/cable/drift choices; changing only the simulator seed does not regenerate those choices.
+The default seeds are 2401–2417. `--seed-base 3000` uses 3000–3016 and regenerates all seventeen JSON files. `--check` verifies committed JSON without changing it. The generator compiles each model and prints counts, resolved-link use and nominal loads. It does not run Cmdenv or change saved simulations. Design seeds freeze traffic/cable/drift choices; changing only the simulator seed does not regenerate those choices.
 
 Tests verify exact three-queue mappings, CBS placement only on devices, selected-variable placement, route use, API compilation, regeneration and native NED syntax. Native execution remains a host acceptance check in a working `opp_env` environment; the implementation sandbox cannot launch it because of its workspace Git/flake context.
 

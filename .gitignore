@@ -80,3 +80,7 @@ __pycache__/
 
 # Optional downloaded ECharts distribution (npm run charts:install)
 web/public/vendor/echarts.min.js
+
+# Generated from BurstMemberTag.msg by opp_msgtool
+/src/BurstMemberTag_m.h
+/src/BurstMemberTag_m.cc

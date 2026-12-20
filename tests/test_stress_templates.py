@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from designer.compiler import compile_scenario
 from designer.schema import Scenario
-from scripts.generate_research_templates import generate,STRESS_PROFILES
+from scripts.generate_research_templates import generate, SCALED_LADDER_PROFILES, STRESS_PROFILES
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -45,3 +45,24 @@ def test_original_models_remain_present_and_stress_uses_the_same_connections():
         edges=lambda s:{tuple(sorted([l.a.node,l.b.node])) for l in s.links}
         assert edges(original)==edges(stress)
         assert {n.id for n in original.nodes}=={n.id for n in stress.nodes}
+
+
+def test_scaled_ladders_preserve_stress_workload_and_exercise_every_link():
+    ladder_profiles = [item for item in generate(only_stress=True) if item[0].topology == 'stress_ladder']
+    _, base, _, base_info = ladder_profiles[0]
+    workload = {(f.pcp, f.payload, f.sending_mode, f.interval, f.burst_size, f.burst_period, f.start, f.deadline)
+                for f in base.flows}
+    for profile, scenario, result, info in ladder_profiles[1:]:
+        assert profile in SCALED_LADDER_PROFILES
+        assert info['active_links'] == info['links']
+        assert info['max_hops'] == base_info['max_hops']
+        assert info['max_port_offered_ratio'] == pytest.approx(base_info['max_port_offered_ratio'], abs=.001)
+        hosts = {node.id for node in scenario.nodes if node.kind == 'device'}
+        for pcp in {0, 2, 3}:
+            flows = [f for f in scenario.flows if f.pcp == pcp]
+            assert {f.source for f in flows} == {f.receivers[0] for f in flows} == hosts
+            assert len(flows) == len(hosts)
+        assert workload == {(f.pcp, f.payload, f.sending_mode, f.interval, f.burst_size, f.burst_period, f.start, f.deadline)
+                            for f in scenario.flows}
+        assert all(port.buffer.capacity == 72 for node in scenario.nodes for port in node.ports)
+        assert len(result['manifest']['variables']) == 2 * len(hosts)

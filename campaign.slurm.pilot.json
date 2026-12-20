@@ -1,0 +1,12 @@
+{
+  "name": "cbs-cluster-pilot",
+  "networks": [
+    "scenarios/06-small-chain.json",
+    "scenarios/17-stress-ladder-48.json"
+  ],
+  "algorithms": ["bo", "ga", "cmaes", "pso", "de", "random"],
+  "budget": 40,
+  "repetitions": 1,
+  "simulation_duration_seconds": 1.0,
+  "validation": "nominal_plus_phase_variants"
+}

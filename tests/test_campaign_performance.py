@@ -45,6 +45,7 @@ def test_reduced_observations_preserve_latency_jitter_and_deadline_results(tmp_p
 
 def test_server_enters_environment_once_and_preserves_paths(tmp_path):
     directory=tmp_path/'tools';directory.mkdir();counter=tmp_path/'calls'
+    git=directory/'git';git.write_text('#!/bin/sh\nexit 0\n');git.chmod(0o755)
     opp=directory/'opp_env';opp.write_text('#!/bin/bash\nprintf "called\\n" >> "$TEST_COUNTER"\nexec bash -c "$5"\n');opp.chmod(0o755)
     python=directory/'backend python';python.write_text('#!/usr/bin/env python3\nimport os,json,sys\nprint(json.dumps(dict(PYTHONPATH=os.environ.get("PYTHONPATH"),TSN_DATA_DIR=os.environ.get("TSN_DATA_DIR"),args=sys.argv[1:])))\n');python.chmod(0o755)
     env=dict(os.environ,PATH=str(directory)+os.pathsep+os.environ['PATH'],TSN_PYTHON=str(python),TSN_DATA_DIR=str(tmp_path/'data with spaces'),TEST_COUNTER=str(counter))
@@ -76,6 +77,7 @@ def test_backend_ignores_foreign_python_packages_without_stripping_child_environ
 def test_wrapped_backend_check_uses_selected_python_under_foreign_import_settings(tmp_path):
     import sys
     tools=tmp_path/'tools';tools.mkdir()
+    git=tools/'git';git.write_text('#!/bin/sh\nexit 0\n');git.chmod(0o755)
     foreign=tmp_path/'foreign';(foreign/'numpy').mkdir(parents=True)
     (foreign/'numpy/__init__.py').write_text("raise RuntimeError('wrong interpreter packages')")
     opp=tools/'opp_env';opp.write_text('#!/bin/bash\nexport PYTHONPATH="$FOREIGN_PACKAGE_PATH"\nexport PYTHONHOME="$FOREIGN_PACKAGE_PATH"\nexec bash -c "$5"\n');opp.chmod(0o755)
@@ -84,3 +86,91 @@ def test_wrapped_backend_check_uses_selected_python_under_foreign_import_setting
     result=subprocess.run(['bash','scripts/serve.sh','--check'],cwd=ROOT,env=env,text=True,capture_output=True,check=True,timeout=10)
     data=json.loads(result.stdout)
     assert data['python']==sys.executable and not data['numpy_path'].startswith(str(foreign))
+
+
+def test_invalid_workspace_git_marker_reuses_native_install_with_private_state(tmp_path):
+    workspace = tmp_path / 'workspace with spaces'
+    scripts = workspace / 'black-box-cbs' / 'scripts'
+    scripts.mkdir(parents=True)
+    launcher = scripts / 'run-opp-env.sh'
+    launcher.write_text((ROOT / 'scripts/run-opp-env.sh').read_text())
+    (workspace / '.git').mkdir()
+    (workspace / '.opp_env_workspace').mkdir()
+    omnet, inet = (workspace / name for name in ['omnetpp-6.4.0', 'inet-4.7.0'])
+    for project, binary in [(omnet, 'bin/opp_run'), (inet, 'src/libINET.so')]:
+        (project / '.opp_env').mkdir(parents=True)
+        (project / '.opp_env/state').write_text('{}')
+        (project / binary).parent.mkdir()
+        (project / binary).touch(mode=0o755)
+
+    tools = tmp_path / 'tools'
+    tools.mkdir()
+    opp = tools / 'opp_env'
+    opp.write_text('''#!/bin/bash
+set -euo pipefail
+[[ $2 == -w ]]
+if [[ $1 == init ]]; then
+    [[ $4 == --nixless-workspace ]]
+    printf '%s' "$3" > "$WORKSPACE_RECORD"
+else
+    [[ $1 == run && $3 == "$(cat "$WORKSPACE_RECORD")" ]]
+    [[ $4 == inet-4.7.0 && $5 == --no-build && $6 == -c ]]
+    [[ -L $3/omnetpp-6.4.0/bin && -L $3/inet-4.7.0/src ]]
+    state="$3/omnetpp-6.4.0/.opp_env/state"
+    [[ ! -L $state && $(cat "$state") == '{}' ]]
+    printf '%s' '{"modified":true}' > "$state"
+    exec bash -c "$7"
+fi
+''')
+    opp.chmod(0o755)
+    record = tmp_path / 'temp-workspace'
+    env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ['PATH'],
+               TMPDIR=str(tmp_path), WORKSPACE_RECORD=str(record))
+    result = subprocess.run(
+        ['bash', str(launcher), 'printf "%s\\n" "$OMNETPP_ROOT" "$INET_ROOT"'],
+        env=env, text=True, capture_output=True, check=True,
+    )
+    assert result.stdout.splitlines() == [str(omnet), str(inet)]
+    assert (omnet / '.opp_env/state').read_text() == '{}'
+    assert (workspace / '.git').is_dir()
+    assert not Path(record.read_text()).exists()
+
+
+@pytest.mark.parametrize('inherited', [None, '/existing runtime/lib'])
+def test_native_launches_use_active_libraries_even_with_relocated_observer(tmp_path, monkeypatch, inherited):
+    from designer import runner
+
+    inet = tmp_path / "INET's install"
+    omnet = tmp_path / 'OMNeT install'
+    inet.mkdir()
+    (inet / '.nedexclusions').write_text('inet.emulation\n')
+    (omnet / 'bin').mkdir(parents=True)
+    executable = omnet / 'bin/opp_run'
+    executable.write_text('#!/bin/sh\nprintf "%s\\n" "$LD_LIBRARY_PATH" "$@"\n')
+    executable.chmod(0o755)
+    for key, path in [('INET_ROOT', inet), ('OMNETPP_ROOT', omnet), ('BLACK_BOX_CBS_ROOT', tmp_path)]:
+        monkeypatch.setenv(key, str(path))
+    if inherited is None:
+        monkeypatch.delenv('LD_LIBRARY_PATH', raising=False)
+    else:
+        monkeypatch.setenv('LD_LIBRARY_PATH', inherited)
+
+    scenario = Scenario.model_validate_json((ROOT / 'scenarios/06-small-chain.json').read_text())
+    scenario.experiment.record_confirmed_drops = True
+    files = compile_scenario(scenario)['files']
+    for name in ['manifest.json', 'run.sh']:
+        (tmp_path / name).write_text(files[name])
+    observer = tmp_path / 'src/libblack_box_cbs.so'
+    expected_path = os.pathsep.join(str(path) for path in [inet / 'src', omnet / 'lib', inherited] if path)
+    for command in [['bash', '-c', runner.simulation_script(tmp_path, observer)], ['bash', str(tmp_path / 'run.sh')]]:
+        args = subprocess.check_output(command, text=True).splitlines()
+        assert args[0] == expected_path
+        assert str(observer) in args
+
+
+def test_native_startup_error_is_visible_in_job_status(tmp_path):
+    from designer import runner
+
+    command = ['bash', '-c', 'printf "%s\\n" "<!> Error: libINET.so: cannot open shared object file"; exit 1']
+    with pytest.raises(RuntimeError, match=r'Process exited with code 1: libINET\.so: cannot open shared object file'):
+        runner.execute('test-library-load-failure', tmp_path, command, 'run.log')

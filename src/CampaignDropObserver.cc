@@ -1,4 +1,5 @@
 #include <omnetpp.h>
+#include "BurstIdentity.h"
 #include <fstream>
 #include <iomanip>
 #include <set>
@@ -52,6 +53,13 @@ class CampaignDropObserver : public cSimpleModule, public cListener
         if (flows.size() == 1) output << "\"" << *flows.begin() << "\""; else output << "null";
         output << ",\"generation\":";
         if (times.size() == 1) output << times.begin()->dbl(); else output << "null";
+        if (auto member = black_box_cbs::readBurstMember(packet)) {
+            if (flows.size() != 1 || *flows.begin() != member->getFlowId())
+                throw cRuntimeError("Burst drop flow tag mismatch on %s", packet->getName());
+            output << ",\"burst_id\":" << member->getBurstId()
+                   << ",\"member_index\":" << member->getMemberIndex()
+                   << ",\"burst_start\":" << member->getBurstStart().dbl();
+        }
         auto drop = dynamic_cast<inet::PacketDropDetails *>(details);
         output << ",\"reason\":" << (drop ? static_cast<int>(drop->getReason()) : -1) << "}\n";
     }

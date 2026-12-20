@@ -6,7 +6,7 @@ import os
 import pytest
 from designer.schema import Scenario
 from designer.compiler import compile_scenario
-from scripts.generate_research_templates import PROFILES, generate
+from scripts.generate_research_templates import PROFILES, SCALED_LADDER_PROFILES, generate
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -22,7 +22,7 @@ def test_template_menu_contains_only_the_new_research_families(tmp_path,monkeypa
     from designer.api import app
     runner.init();client=app.test_client()
     templates=client.get('/api/templates').json
-    assert len(templates)==15
+    assert len(templates)==len(PROFILES)
     assert {s['ned_name'] for s in templates}=={p.network for p in PROFILES}
     assert sum(len(s['flows'])>=198 for s in templates)==5
     assert sum(len(s['flows'])<=14 for s in templates)==5
@@ -36,7 +36,7 @@ def test_template_menu_contains_only_the_new_research_families(tmp_path,monkeypa
 def test_generated_files_are_reproducible_and_match_committed_templates(catalogue):
     for profile,s,result,info in catalogue:
         assert (ROOT/'scenarios'/profile.filename).read_text()==s.model_dump_json(indent=2)+'\n'
-        assert info['expected_source_packets']<50000
+        assert info['expected_source_packets'] < (120000 if profile in SCALED_LADDER_PROFILES else 50000)
         assert len(json.dumps(s.model_dump()).encode())<4*1024*1024
         assert s.experiment.record_link_occupancy
         assert all('stop' not in f for f in json.loads(s.model_dump_json())['flows'])
@@ -44,6 +44,13 @@ def test_generated_files_are_reproducible_and_match_committed_templates(catalogu
 
 def test_each_family_has_diverse_sources_classes_bursts_and_multicast(catalogue):
     for profile,s,result,info in catalogue:
+        if profile in SCALED_LADDER_PROFILES:
+            assert info['devices']==profile.groups
+            assert info['switches']==2*info['devices']//3
+            assert info['flows']==3*info['devices']
+            assert info['burst_flows']==info['optimizer_variables']==2*info['devices']
+            assert s.experiment.duration==1 and s.experiment.warmup==.06
+            continue
         if profile.topology.startswith('stress_'):
             assert 8<=info['devices']<=12 and 4<=info['switches']<=8
             assert 24<=info['flows']<=36
@@ -52,7 +59,6 @@ def test_each_family_has_diverse_sources_classes_bursts_and_multicast(catalogue)
         if profile.topology.startswith('small_'):
             assert 8<=info['devices']<=12 and 4<=info['switches']<=8
             assert 10<=info['flows']<=14 and info['burst_flows']>=4
-            assert info['optimizer_variables']==2*info['devices']
             assert {f.pcp for f in s.flows}=={0,2,3}
             assert {f.vlan for f in s.flows}=={10}
             continue
@@ -77,10 +83,7 @@ def test_every_physical_link_carries_traffic_and_selected_cbs_is_on_devices(cata
         active={f'{l["node"]}/{l["port"]}/{l["queue"]}' for l in result['loads']
                 if nodes[l['node']].ports[l['port']].queues[l['queue']].shaper=='cbs'}
         selected={v['key'] for v in result['manifest']['variables']}
-        if profile.topology.startswith('small_'):
-            expected={f'{n.id}/{p.index}/{i}' for n in s.nodes if n.kind=='device' for p in n.ports for i,q in enumerate(p.queues) if q.shaper=='cbs'}
-            assert selected==expected and active<=selected
-        else:assert selected==active
+        assert selected==active
         assert len(active)>=7
         for n in s.nodes:
             for p in n.ports:
@@ -107,8 +110,8 @@ def test_every_physical_link_carries_traffic_and_selected_cbs_is_on_devices(cata
 
 
 def test_routed_networks_and_overload_cases_are_distinct(catalogue):
-    by_topology={p.topology:(s,result,info) for p,s,result,info in catalogue}
-    for kind,(s,result,info) in by_topology.items():
+    for profile,s,result,info in catalogue:
+        kind=profile.topology
         if kind.startswith('stress_'):
             assert result['diagnostics'] # Class B starts under-reserved, but the shared budget leaves room to repair it.
             assert .5<info['max_port_offered_ratio']<.85
@@ -124,7 +127,7 @@ def test_routed_networks_and_overload_cases_are_distinct(catalogue):
             assert len(s.links)>=len(s.nodes) # Physical cycles, safely statically forwarded.
             assert not result['diagnostics'] # No accidental long-run queue reservation overload.
             assert .6<=info['max_port_offered_ratio']<1 # Deliberate load, not a mostly idle large graph.
-    fabric,_,_=by_topology['fabric']
+    fabric=next(s for p,s,_,_ in catalogue if p.topology=='fabric')
     spine_links=[l for l in fabric.links if l.a.node.startswith('Spine') or l.b.node.startswith('Spine')]
     assert len(spine_links)==48
     for l in spine_links:

@@ -4,15 +4,9 @@ import math
 import statistics
 from collections import defaultdict, deque
 
+from .burst_identity import BurstSource
 from .results import read_results
-
-def summary(values):
-    v=sorted(values)
-    if not v: return dict(count=0,mean=None,min=None,max=None,p50=None,p95=None,p99=None,stddev=None)
-    def quantile(p):
-        i=(len(v)-1)*p; low=int(i); high=min(low+1,len(v)-1)
-        return v[low]+(v[high]-v[low])*(i-low)
-    return dict(count=len(v),mean=statistics.mean(v),min=v[0],max=v[-1],p50=quantile(.5),p95=quantile(.95),p99=quantile(.99),stddev=statistics.pstdev(v))
+from .measurement import COHORT_CONTRACTS,EVALUATION_CONTRACT,summary,evaluate_units
 
 def generation_end(scenario, flow, manifest):
     """New runs use the experiment horizon; frozen archives keep their old cutoff."""
@@ -78,6 +72,8 @@ def extract(path, scenario, manifest):
         missed=sum(j not in received or received[j][0]>generated[j]+f.deadline+tolerance for j in matured)
         missing=len(generated)-len(received)
         results[f.id]=dict(generated=len(generated),received=len(received),missing_at_horizon=missing,missing_at_horizon_ratio=missing/len(generated) if generated else None,confirmed_drops=None,duplicates=duplicates,out_of_order=sum(b<a for a,b in zip(order,order[1:])),deadline_misses=missed,deadline_denominator=len(matured),deadline_unmatured=len(generated)-len(matured),cohort_end=end,deadline_miss_ratio=missed/len(matured) if matured else None,latency_seconds=summary(delays),ipdv_seconds=summary(ipdv),mean_absolute_ipdv_seconds=statistics.mean(map(abs,ipdv)) if ipdv else None,ipdv_skipped_pairs=max(0,len(generated)-1-len(ipdv)),goodput_bps=len(received)*f.payload*8/(scenario.experiment.duration-scenario.experiment.warmup),latency_trace=[dict(time=received[j][0],delay=received[j][1]) for j in sorted(received)])
+        if manifest.get('evaluation_contract') in COHORT_CONTRACTS:
+            results[f.id],_=evaluate_units(f,scenario,generated,received,results[f.id],tolerance)
     return dict(measurement_version=manifest.get('measurement_version',1),flows=results,scalars=scalars,traces=[dict(module=m,name=n,samples=[list(x) for x in v]) for (m,n),v in vectors.items() if 'queue' in m],observation_end=scenario.experiment.duration,goodput_interval=[scenario.experiment.warmup,scenario.experiment.duration])
 
 
@@ -96,7 +92,9 @@ def extract_native(vectors, scalars, scenario, manifest):
             if not any(s['module']==modules['source'] and s['name']=='packets:count' and s['value']==0 for s in scalars):
                 raise ValueError(f'Missing required source observations for {f.id}')
             source=[]
-        generated=sorted(t for t,_ in source if scenario.experiment.warmup<=t<end)
+        explicit=f.sending_mode=='burst' and manifest.get('evaluation_contract')==EVALUATION_CONTRACT
+        burst_source=BurstSource(vectors,modules['source'],source,f.burst_size,scenario.experiment.warmup,end) if explicit else None
+        generated=burst_source.generated if explicit else sorted(t for t,_ in source if scenario.experiment.warmup<=t<end)
         for receiver, sink in modules['receivers'].items():
             arrivals=native_vector(vectors,sink['recorder'],'meanBitElapsedTimePerPacket',f.id)
             if arrivals is None:
@@ -104,23 +102,28 @@ def extract_native(vectors, scalars, scenario, manifest):
                 if not any(s['module']==sink['sink'] and s['name']=='packets:count' for s in scalars):
                     raise ValueError(f'Missing sink instrumentation for {f.id} at {receiver}')
                 arrivals=[]
-            received={};order=[]
-            groups=defaultdict(deque)
-            for j,t in enumerate(generated):groups[t].append(j)
-            generation_times=sorted(groups)
             tolerance=min((f.burst_period if f.sending_mode=='burst' else f.interval)/100,1e-9)
-            for arrival,delay in arrivals:
-                if not math.isfinite(delay) or delay<0:raise ValueError('Invalid native elapsed time')
-                creation=arrival-delay
-                if creation<scenario.experiment.warmup-tolerance or creation>=end:continue
-                lo=bisect.bisect_left(generation_times,creation-tolerance)
-                hi=bisect.bisect_right(generation_times,creation+tolerance)
-                possible=[t for t in generation_times[lo:hi] if groups[t]]
-                matched=min(possible,key=lambda t:abs(t-creation)) if possible else None
-                index=groups[matched].popleft() if matched is not None else None
-                if index is None:
-                    raise ValueError(f'{f.id}@{receiver}: reception cannot be attributed to an unused generation; native measurements do not identify duplicates')
-                received[index]=(arrival,delay);order.append(index)
+            duplicates=None
+            if explicit:
+                received,observation_by_packet,duplicates=burst_source.match(vectors,sink['recorder'],arrivals)
+                order=list(received)
+            else:
+                received={};order=[];observation_by_packet={}
+                groups=defaultdict(deque)
+                for j,t in enumerate(generated):groups[t].append(j)
+                generation_times=sorted(groups)
+                for observation_index,(arrival,delay) in enumerate(arrivals):
+                    if not math.isfinite(delay) or delay<0:raise ValueError('Invalid native elapsed time')
+                    creation=arrival-delay
+                    if creation<scenario.experiment.warmup-tolerance or creation>=end:continue
+                    lo=bisect.bisect_left(generation_times,creation-tolerance)
+                    hi=bisect.bisect_right(generation_times,creation+tolerance)
+                    possible=[t for t in generation_times[lo:hi] if groups[t]]
+                    matched=min(possible,key=lambda t:abs(t-creation)) if possible else None
+                    index=groups[matched].popleft() if matched is not None else None
+                    if index is None:
+                        raise ValueError(f'{f.id}@{receiver}: reception cannot be attributed to an unused generation; native measurements do not identify duplicates')
+                    received[index]=(arrival,delay);order.append(index);observation_by_packet[index]=observation_index
             delays=[received[j][1] for j in order]
             jitter=[b-a for a,b in zip(delays,delays[1:])]
             matured=[j for j,t in enumerate(generated) if t+f.deadline<=scenario.experiment.duration]
@@ -133,5 +136,21 @@ def extract_native(vectors, scalars, scenario, manifest):
                     if len(observations)!=len(arrivals):raise ValueError('Native delay dimensions have inconsistent sample counts')
                     breakdown[dimension]=summary([observations[i][1] for i,(t,d) in enumerate(arrivals) if scenario.experiment.warmup-tolerance<=t-d<end])
             key=f.id if len(modules['receivers'])==1 else f'{f.id}@{receiver}'
-            results[key]=dict(flow_id=f.id,receiver=receiver,generated=len(generated),received=len(received),missing_at_horizon=missing,missing_at_horizon_ratio=missing/len(generated) if generated else None,confirmed_drops=None,duplicates=None,out_of_order=None,deadline_misses=missed,deadline_denominator=len(matured),deadline_unmatured=len(generated)-len(matured),cohort_end=end,deadline_miss_ratio=missed/len(matured) if matured else None,latency_seconds=summary(delays),ipdv_seconds=summary(jitter),mean_absolute_ipdv_seconds=statistics.mean(map(abs,jitter)) if jitter else None,ipdv_skipped_pairs=None,goodput_bps=len(received)*f.payload*8/(scenario.experiment.duration-scenario.experiment.warmup),latency_trace=[dict(time=received[j][0],delay=received[j][1]) for j in order],delay_breakdown_seconds=breakdown)
-    return dict(measurement_version=3,generation_horizon=manifest.get('generation_horizon','legacy_flow_stop'),latency_definition='INET mean bit elapsed time per packet, source measurement starter to receiver recorder',jitter_definition='Difference of successive received packet delays (INET packetJitter); warm-up cohort applied',identity_limit='Native timing measurements do not identify duplicate or reordered packets; these fields are unavailable',flows=results,scalars=scalars,traces=[dict(module=m,name=n,samples=[list(x) for x in v]) for (m,n),v in vectors.items() if '.macLayer.queue.' in m or n=='busy:vector'],observation_end=scenario.experiment.duration,goodput_interval=[scenario.experiment.warmup,scenario.experiment.duration])
+            results[key]=dict(flow_id=f.id,receiver=receiver,generated=len(generated),received=len(received),missing_at_horizon=missing,missing_at_horizon_ratio=missing/len(generated) if generated else None,confirmed_drops=None,duplicates=duplicates,out_of_order=None,deadline_misses=missed,deadline_denominator=len(matured),deadline_unmatured=len(generated)-len(matured),cohort_end=end,deadline_miss_ratio=missed/len(matured) if matured else None,latency_seconds=summary(delays),ipdv_seconds=summary(jitter),mean_absolute_ipdv_seconds=statistics.mean(map(abs,jitter)) if jitter else None,ipdv_skipped_pairs=None,goodput_bps=len(received)*f.payload*8/(scenario.experiment.duration-scenario.experiment.warmup),latency_trace=[dict(time=received[j][0],delay=received[j][1]) for j in order],delay_breakdown_seconds=breakdown)
+            if manifest.get('evaluation_contract') in COHORT_CONTRACTS:
+                results[key],critical=evaluate_units(f,scenario,generated,received,results[key],tolerance,
+                    first_burst_id=burst_source.first_packet//f.burst_size if explicit else None)
+                # Attribute burst breakdowns to the packet that completes each
+                # burst, rather than averaging constituent packet delays.
+                for dimension,stat in [('queueing','meanTotalBitQueueingTimePerPacket'),('processing','meanTotalBitProcessingTimePerPacket'),('transmission','meanTotalPacketTransmissionTime'),('propagation','meanTotalBitPropagationTimePerPacket'),('delaying','meanTotalBitDelayingTimePerPacket')]:
+                    observations=native_vector(vectors,sink['recorder'],stat,f.id)
+                    if observations is not None:breakdown[dimension]=summary([observations[observation_by_packet[j]][1] for j in critical])
+                results[key]['delay_breakdown_seconds']=breakdown
+    result=dict(measurement_version=3,generation_horizon=manifest.get('generation_horizon','legacy_flow_stop'),latency_definition='INET mean bit elapsed time per packet, source measurement starter to receiver recorder',jitter_definition='Difference of successive received packet delays (INET packetJitter); warm-up cohort applied',identity_limit='Native timing measurements do not identify duplicate or reordered packets; these fields are unavailable',flows=results,scalars=scalars,traces=[dict(module=m,name=n,samples=[list(x) for x in v]) for (m,n),v in vectors.items() if '.macLayer.queue.' in m or n=='busy:vector'],observation_end=scenario.experiment.duration,goodput_interval=[scenario.experiment.warmup,scenario.experiment.duration])
+    if manifest.get('evaluation_contract') in COHORT_CONTRACTS:
+        result.update(measurement_version=manifest['measurement_version'],evaluation_contract=manifest['evaluation_contract'],
+            latency_definition='Complete burst: last member arrival minus first generation; periodic/once: packet arrival minus generation. Only units with observable deadlines are scored.',
+            jitter_definition='Difference between completion latencies of consecutive scored units; missing units are not bridged')
+    if manifest.get('evaluation_contract')==EVALUATION_CONTRACT:
+        result['identity_limit']='Burst members carry flow, burst ID and member index. Packet diagnostics count repeat arrivals per receiver. Periodic/once traffic retains timing-based matching.'
+    return result
