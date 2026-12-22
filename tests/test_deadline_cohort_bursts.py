@@ -211,7 +211,7 @@ def test_whole_burst_objective_is_feedback_for_every_adapter(tmp_path,algorithm)
     good=measure(tmp_path,s,[.1]*10,{f.receivers[0]:[(.1,i*.001) for i in range(1,11)]})
     bad=measure(tmp_path,s,[.1]*10,{f.receivers[0]:[(.1,.001)]})
     good_score=score(good)['score'];bad_score=score(bad)['score']
-    adapter=Adapter(algorithm,4,123,60)
+    adapter=Adapter(algorithm,4,123,60,starting_proposal=[.84,.16,.7,.3])
     first=adapter.ask();adapter.tell(first,[good_score])
     proposals=adapter.ask();assert proposals and proposals!=first
     adapter.tell(proposals,[bad_score]*len(proposals))

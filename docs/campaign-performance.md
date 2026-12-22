@@ -44,7 +44,7 @@ With one scenario, six algorithms and one search seed:
 | Pilot comparison | 40 | 1 | 1 | 248 |
 | Smoke test | 20 | 1 | 1 | 128 |
 
-Initialization counts against the budget. All algorithms spend candidate 1 on the same balanced configuration. Smoke mode does not evaluate BO's guided search, because its default 20-point initialization (the common point plus 19 random points) consumes that budget. Pilot/smoke runs are development checks, not substitutes for repeated thesis comparisons. Presets change only candidate budget, optimizer repetition count and validation seeds; selected algorithms/models and search seeds remain unchanged. Additional search seeds multiply candidate simulator calls; retries add calls.
+Initialization counts against the budget. All algorithms spend candidate 1 on the same saved idleSlope configuration, projected to the configured limits. Smoke mode does not evaluate BO's guided search, because its default 20-point initialization (the common point plus 19 random points) consumes that budget. Pilot/smoke runs are development checks, not substitutes for repeated thesis comparisons. Presets change only candidate budget, optimizer repetition count and validation seeds; selected algorithms/models and search seeds remain unchanged. Additional search seeds multiply candidate simulator calls; retries add calls.
 
 At the old observed cost of roughly 21 seconds per evaluation, a full default single-model campaign takes approximately 18 hours before additional optimizer overhead. Therefore reducing startup overhead helps, but the selected experiment size still matters. Do not reduce traffic or simulation duration only for one algorithm, or compare algorithms using different budgets and label it an equal-budget study.
 

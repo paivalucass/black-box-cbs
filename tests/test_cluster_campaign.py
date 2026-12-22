@@ -83,6 +83,8 @@ def test_paper_plan_freezes_twelve_models_and_fair_phase_cases():
     for network in batch['networks']:
         nominal = network['scenario']
         assert nominal['experiment']['duration'] == 1
+        saved = {v['key']: v['idle_slope'] for v in network['manifest']['variables']}
+        assert network['starting_configuration']['candidate'] == pytest.approx(saved, rel=1e-12)
         cases = list(validation_cases(network, BatchSpec.model_validate(batch['spec'])))
         assert [case for case, _, _ in cases] == ['nominal', 'phase-8101', 'phase-8102']
         for case, variant, _ in cases[1:]:

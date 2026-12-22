@@ -177,6 +177,14 @@ function move(event:NodeDragEvent){
 async function action(fn:()=>Promise<void>){busy.value=true;message.value='';try{await fn()}catch(e){message.value=String(e)}finally{busy.value=false}}
 async function compile(){result.value=await api('compile',scenario.value);message.value='Validated and generated. '+result.value.diagnostics.length+' warnings.'}
 async function refresh(){jobs.value=await api('jobs');if(job.value&&!finished.has(job.value.status)){job.value=await api('jobs/'+job.value.id)}}
+const showingJobs=computed(()=>activeTab.value==='run'||activeTab.value==='analysis'&&activeAnalysisTab.value!=='campaigns')
+let pollingJobs=false
+async function pollJobs(){
+ if(!showingJobs.value||pollingJobs)return
+ pollingJobs=true
+ try{await refresh()}catch(e){message.value=String(e)}finally{pollingJobs=false}
+}
+watch(showingJobs,visible=>{if(visible)void pollJobs()})
 async function run(){
  if(!backendReady.value)throw new Error('Restart the Python backend to load Ethernet compiler 3.9 and results engine json-v1 before running simulations.')
  const id=runModelId.value
@@ -261,7 +269,7 @@ onMounted(()=>action(async()=>{
  if(draft){try{scenario.value=normalizeScenario(JSON.parse(draft))}catch{newSimulation()}}else newSimulation()
  chosenRevision.value=localStorage.getItem('tsn-saved-id')||''
  if(!revisions.value.some(r=>r.id===chosenRevision.value))chosenRevision.value=''
- syncGraph();await refresh();timer=setInterval(()=>refresh().catch(()=>{}),1500)
+ syncGraph();timer=setInterval(pollJobs,1500)
 }))
 onUnmounted(()=>clearInterval(timer))
 </script>

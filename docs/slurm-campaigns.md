@@ -1,6 +1,6 @@
 # CBS campaigns on Slurm
 
-Run these commands from the application checkout on the submission host. Workers use the same search space, shared starting candidate, and objective as the local campaign runner. Each Slurm trial task runs one network, algorithm, and repetition. Each baseline task evaluates the original allocations on one network. The collector runs after the arrays finish.
+Run these commands from the application checkout on the submission host. Workers use the same search space, shared starting candidate (the saved idleSlopes projected to the configured limits), and objective as the local campaign runner. Each Slurm trial task runs one network, algorithm, and repetition. Each baseline task evaluates the original allocations on one network. The collector runs after the arrays finish.
 
 ## Configure and preview
 

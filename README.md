@@ -5,7 +5,7 @@ How efficiently can a black-box optimizer find Credit-Based Shaper (CBS) `idleSl
 ## Experimental design
 
 - **Networks.** The paper campaign selects 12 of the 17 templates. Five small topologies (chain, star, ring, tree and ladder) each have a stress variant with tighter deadlines and heavier traffic. Two larger stress ladders extend the comparison to 24 and 48 end devices. [Network catalogue](docs/research-templates.md) · [Stress workloads](docs/stress-templates.md)
-- **Search.** Bayesian optimization, genetic algorithm, CMA-ES, particle swarm optimization, differential evolution and random search tune selected Class A and B reservations on end-device egress ports. Switches use strict priority. Each trial starts from the same evaluated candidate and counts it against the common budget. The original reservations provide a separate baseline.
+- **Search.** Bayesian optimization, genetic algorithm, CMA-ES, particle swarm optimization, differential evolution and random search tune selected Class A and B reservations on end-device egress ports. Switches use strict priority. Each trial evaluates the saved idleSlopes within the configured search bounds as its first candidate, counted against the common budget. The original reservations provide a separate baseline.
 - **Scoring.** A candidate is feasible when every scored flow/receiver pair has zero deadline misses and zero confirmed drops across the search seeds. Feasible candidates rank by mean completion latency. For bursts, latency runs from generation of the first member to arrival of the last required member. Scoring excludes units generated during warm-up or whose deadlines extend beyond simulation end. [Objective and optimizer settings](docs/optimization-campaigns.md)
 
 ## Run a campaign

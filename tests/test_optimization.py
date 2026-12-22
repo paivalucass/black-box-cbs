@@ -134,11 +134,11 @@ def test_campaign_recovers_export_lock_from_saved_output(model, monkeypatch):
 
 
 def test_random_adapter_seed():
-    a=Adapter('random',4,10,10);b=Adapter('random',4,10,10)
+    a=Adapter('random',4,10,10,starting_proposal=[.5]*4);b=Adapter('random',4,10,10,starting_proposal=[.5]*4)
     first=a.ask();assert first==b.ask()==[[.5]*4]
     a.tell(first,[1]);b.tell(first,[1])
     assert a.ask()==b.ask()
-    c=Adapter('random',4,11,10);c.tell(c.ask(),[1])
+    c=Adapter('random',4,11,10,starting_proposal=[.5]*4);c.tell(c.ask(),[1])
     assert a.ask()!=c.ask()
 
 def test_campaign_progress_exposes_latest_applied_candidate_without_replacing_best(model):
@@ -158,11 +158,20 @@ def test_campaign_progress_exposes_latest_applied_candidate_without_replacing_be
     assert 'metrics' not in latest and 'objective' not in latest
     assert result['trials']['s0/random/r0']['best']==best
     assert result['current_candidates']['s0/random/r1']['evaluation']==1
+    client = app.test_client()
+    path = f'/api/campaigns/{cid}/evaluations'
+    page = client.get(path + '?view=summary&offset=1&limit=1').get_json()
+    full = client.get(path + '?offset=1&limit=1').get_json()
+    assert len(page) == 1 and page[0]['id'] == full[0]['id']
+    assert page[0]['body'] == {'status': 'completed', 'objective': None}
+    assert 'metrics' in full[0]['body']
+    assert client.get('/api/campaigns/unknown/evaluations?view=summary').status_code == 404
+
 
 @pytest.mark.parametrize('algorithm',['bo','ga','cmaes','pso','de'])
 def test_library_adapter_ask_tell(algorithm):
     if not importlib.util.find_spec('skopt' if algorithm=='bo' else 'pymoo'):pytest.skip('Install requirements-optimization.txt')
-    a=Adapter(algorithm,3,7,100)
+    a=Adapter(algorithm,3,7,100,starting_proposal=[.8,.15,.4])
     for _ in range(3):
         proposals=a.ask();assert proposals
         assert np.isfinite(proposals).all()
@@ -183,13 +192,13 @@ def test_drop_attribution_and_censoring(model,tmp_path):
     assert m['queue_drop_observations']['unattributed']==1
 
 class BatchAdapter:
-    def __init__(self,*args,**kwargs):self.settings={};self.dimension=args[1];self.started=False
+    def __init__(self,*args,starting_proposal,**kwargs):self.settings={};self.dimension=args[1];self.started=False;self.starting_proposal=starting_proposal
     def ask(self):
-        if not self.started:return [[.5]*self.dimension]
+        if not self.started:return [self.starting_proposal]
         return [[.1]*self.dimension,[.2]*self.dimension,[.3]*self.dimension,[.4]*self.dimension]
     def tell(self,proposals,scores):
         if self.started:raise AssertionError('An incomplete generation must never receive invented feedback')
-        assert proposals==[[.5]*self.dimension]
+        assert proposals==[self.starting_proposal]
         self.started=True
 
 def test_partial_generation_obeys_exact_budget(model,monkeypatch):

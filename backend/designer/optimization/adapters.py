@@ -6,8 +6,8 @@ from functools import wraps
 import numpy as np
 
 ALGORITHMS=['bo','ga','cmaes','pso','de','random']
-INITIALIZATION_VERSION='shared-center-v1'
-INITIALIZATION_OPTIONS={'x0','sampling','initial','initialization','n_sample_points','eval_initial_x'}
+INITIALIZATION_VERSION='shared-saved-idleslopes-v1'
+INITIALIZATION_OPTIONS={'x0','sampling','initial','initialization','n_sample_points','eval_initial_x','starting_proposal'}
 
 def dependencies(algorithms):
     names=['numpy']
@@ -35,12 +35,15 @@ def isolated_rng(method):
 
 class Adapter:
     @isolated_rng
-    def __init__(self, name, dimension, seed, budget, options=None):
+    def __init__(self, name, dimension, seed, budget, options=None, *, starting_proposal):
         if set(options or {}) & INITIALIZATION_OPTIONS:raise ValueError('The campaign controls the shared starting configuration')
         self.name=name;self.rng=np.random.default_rng(seed);self.pending=None
-        self.settings=dict(name=name,dimension=dimension,seed=seed,options=options or {},initialization=INITIALIZATION_VERSION,starting_proposal=[.5]*dimension)
+        self.start_point = np.array(starting_proposal, dtype=float, copy=True)
+        if (self.start_point.shape != (dimension,) or not np.isfinite(self.start_point).all()
+                or (self.start_point < 0).any() or (self.start_point > 1).any()):
+            raise ValueError('Invalid shared starting proposal')
+        self.settings=dict(name=name,dimension=dimension,seed=seed,options=options or {},initialization=INITIALIZATION_VERSION,starting_proposal=self.start_point.tolist())
         self.dimension=dimension
-        self.start_point=np.full(dimension,.5)
         self.start_score=None
         self.initial_batch=True
         self.reuse_start=False
@@ -56,7 +59,7 @@ class Adapter:
             from pymoo.algorithms.soo.nonconvex.cmaes import CMAES
             options=options or {}
             constructors={'ga':GA,'de':DE,'pso':PSO,'cmaes':CMAES}
-            defaults={'pop_size':20} if name!='cmaes' else {'x0':np.full(dimension,.5),'sigma':.25,'restarts':0}
+            defaults={'pop_size':20} if name!='cmaes' else {'x0':self.start_point.copy(),'sigma':.25,'restarts':0}
             defaults.update(options)
             self.engine=constructors[name](**defaults)
             self.engine.setup(Problem(n_var=dimension,n_obj=1,xl=0.,xu=1.),seed=seed,termination=('n_eval',budget),verbose=False)

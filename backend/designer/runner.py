@@ -52,11 +52,11 @@ def init(recover=False):
         if recover: db.execute("UPDATE jobs SET status='interrupted',error='Backend stopped before completion' WHERE status IN ('running','queued','validating','exporting','extracting')")
 
 def list_jobs():
-    with connect() as db: rows=db.execute('SELECT id,created,status,error,body FROM jobs ORDER BY created DESC').fetchall()
-    result=[]
-    for row in rows:
-        r=dict(row); r['name']=json.loads(r.pop('body'))['scenario']['name']; result.append(r)
-    return result
+    with connect() as db:
+        return [dict(row) for row in db.execute("""
+            SELECT id, created, status, error, json_extract(body, '$.scenario.name') AS name
+            FROM jobs ORDER BY created DESC
+        """)]
 
 def job(job_id):
     with connect() as db: row=db.execute('SELECT * FROM jobs WHERE id=?',(job_id,)).fetchone()

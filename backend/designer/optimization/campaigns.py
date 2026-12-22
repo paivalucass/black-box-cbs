@@ -101,7 +101,7 @@ def freeze_scenario(scenario, spec):
     for flow in scenario.flows:
         if flow.start >= scenario.experiment.duration or max(scenario.experiment.warmup, flow.start) + flow.deadline > scenario.experiment.duration:
             raise ValueError(f'{scenario.name}/{flow.id}: extend simulation for matured deadline observations')
-    proposal = [.5] * space.dimension
+    proposal = space.starting_proposal()
     return dict(starting_configuration=dict(proposal=proposal, candidate=space.apply(proposal)),
                 scenario=scenario.model_dump(), space=space.metadata, complexity=space.complexity,
                 manifest=space.manifest, diagnostics=space.diagnostics)
@@ -113,7 +113,7 @@ def preview(spec):
         scenario=Scenario.model_validate(storage.get_model(id)['scenario'])
         frozen.append(dict(model_id=id, **freeze_scenario(scenario, spec)))
     n=len(frozen);trials=n*len(spec.algorithms)*spec.repetitions
-    return dict(spec=spec.model_dump(),objective=POLICY_VERSION,initialization=dict(version=INITIALIZATION_VERSION,kind='balanced_center',counts_toward_budget=True,reuse_across_trials=False),scenarios=frozen,estimates=dict(search_calls=trials*spec.budget*len(spec.search_seeds),validation_calls=trials*len(spec.validation_seeds),baseline_calls=n*(len(spec.search_seeds)+len(spec.validation_seeds))),seed_note='Fixed traffic, phases and clock drift are deterministic; simulator seeds may produce identical observations.')
+    return dict(spec=spec.model_dump(),objective=POLICY_VERSION,initialization=dict(version=INITIALIZATION_VERSION,kind='saved_idle_slopes',counts_toward_budget=True,reuse_across_trials=False),scenarios=frozen,estimates=dict(search_calls=trials*spec.budget*len(spec.search_seeds),validation_calls=trials*len(spec.validation_seeds),baseline_calls=n*(len(spec.search_seeds)+len(spec.validation_seeds))),seed_note='Fixed traffic, phases and clock drift are deterministic; simulator seeds may produce identical observations.')
 
 def create(spec):
     init();body=preview(spec);id=uuid.uuid4().hex;p=directory(id);p.mkdir(parents=True)
@@ -128,10 +128,25 @@ def check(id):
     with runner.connect() as db:row=db.execute('SELECT status FROM campaigns WHERE id=?',(id,)).fetchone()
     if row is None or row['status']!='running':raise InterruptedError('Campaign stopped')
 
-def evaluations(id,offset=0,limit=100):
-    get(id)
-    with runner.connect() as db:rows=db.execute('SELECT * FROM campaign_evaluations WHERE campaign=? ORDER BY id LIMIT ? OFFSET ?',(id,min(max(1,limit),1000),max(0,offset))).fetchall()
-    return [dict(dict(r),body=json.loads(r['body'])) for r in rows]
+def evaluations(id, offset=0, limit=100, summary=False):
+    fields = """id, trial, phase, step, seed, job,
+                json_extract(body, '$.status') AS status,
+                json_extract(body, '$.objective') AS objective""" if summary else '*'
+    with runner.connect() as db:
+        if not db.execute('SELECT 1 FROM campaigns WHERE id=?', (id,)).fetchone():
+            raise KeyError(id)
+        rows = db.execute(f'SELECT {fields} FROM campaign_evaluations WHERE campaign=? ORDER BY id LIMIT ? OFFSET ?',
+                          (id, min(max(1, limit), 1000), max(0, offset))).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        if summary:
+            objective = item.pop('objective')
+            item['body'] = dict(status=item.pop('status'), objective=json.loads(objective) if objective else None)
+        else:
+            item['body'] = json.loads(item['body'])
+        result.append(item)
+    return result
 
 _active=set();_guard=threading.Lock()
 
@@ -234,7 +249,8 @@ def work(id):
                 for repeat in range(spec.repetitions):
                     check(id);key=f's{si}/{algorithm}/r{repeat}';path=directory(id)/(key.replace('/','-')+'.checkpoint.json')
                     state=json.loads(path.read_text()) if path.exists() else new_search()
-                    adapter=Adapter(algorithm,space.dimension,spec.optimizer_seed+repeat,spec.budget,spec.algorithm_options.get(algorithm))
+                    adapter=Adapter(algorithm,space.dimension,spec.optimizer_seed+repeat,spec.budget,spec.algorithm_options.get(algorithm),
+                                    starting_proposal=frozen['starting_configuration']['proposal'])
 
                     def search_candidate(step, proposal, candidate):
                         result=evaluate(id,key,'search',step,s,candidate,spec.search_seeds,proposal)

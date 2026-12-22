@@ -18,10 +18,11 @@ def require(name):
     if not importlib.util.find_spec(package):pytest.skip('Install requirements-optimization.txt')
 
 @pytest.mark.parametrize('name',ALGORITHMS)
-def test_all_algorithms_evaluate_common_center_and_use_its_feedback(name):
+def test_all_algorithms_evaluate_saved_start_and_use_its_feedback(name):
     require(name)
-    a=Adapter(name,4,1000,60)
-    first=a.ask();assert first==[[.5]*4]
+    start = [.84, .16, .7, .3]
+    a=Adapter(name,4,1000,60,starting_proposal=start)
+    first=a.ask();assert first==[start]
     a.tell(first,[0.])
     assert a.settings['initialization']==INITIALIZATION_VERSION
     if name=='bo':assert a.engine.Xi==first and a.engine.yi==[0.]
@@ -29,7 +30,7 @@ def test_all_algorithms_evaluate_common_center_and_use_its_feedback(name):
     proposals=a.ask();assert proposals and proposals!=first
     if name in ['ga','de','pso']:
         assert len(proposals)==19
-        assert np.array_equal(a.pending[0].X,[.5]*4)
+        assert np.array_equal(a.pending[0].X,start)
     a.tell(proposals,[1.]*len(proposals))
     if name not in ['bo','random']:
         assert a.engine.evaluator.n_eval==1+len(proposals)
@@ -38,21 +39,39 @@ def test_all_algorithms_evaluate_common_center_and_use_its_feedback(name):
 @pytest.mark.parametrize('name',ALGORITHMS)
 def test_shared_initialization_replays_deterministically(name):
     require(name)
-    a=Adapter(name,4,6,80);history=[]
+    start = [.84, .16, .7, .3]
+    a=Adapter(name,4,6,80,starting_proposal=start);history=[]
     for _ in range(3):
         x=a.ask();scores=[float(np.sum((np.asarray(v)-.3)**2)) for v in x]
         history.append((x,scores));a.tell(x,scores)
-    b=Adapter(name,4,6,80)
+    b=Adapter(name,4,6,80,starting_proposal=start)
     for proposals,scores in history:
         assert b.ask()==proposals;b.tell(proposals,scores)
     assert b.ask()==a.ask()
 
 
-def test_shared_center_uses_identical_applied_bandwidth_at_every_sender():
-    s=Scenario.model_validate_json((ROOT/'scenarios/15-stress-ladder.json').read_text())
-    space=SearchSpace(s);candidate=space.apply([.5]*space.dimension)
-    assert len(candidate)==24
-    assert all(value==pytest.approx(4.75e6) for value in candidate.values())
+def test_saved_start_restores_original_reservations_in_every_template():
+    for path in sorted((ROOT/'scenarios').glob('*.json')):
+        scenario = Scenario.model_validate_json(path.read_text())
+        space = SearchSpace(scenario)
+        saved = {v['key']: v['idle_slope'] for v in space.manifest['variables']}
+        candidate = space.apply(space.starting_proposal())
+        assert candidate == pytest.approx(saved, rel=1e-12), path.name
+
+
+def test_saved_start_respects_queue_bounds_and_port_cap():
+    scenario = Scenario.model_validate_json((ROOT/'scenarios/15-stress-ladder.json').read_text())
+    space = SearchSpace(scenario, cap=.6, lower=.2, upper=.7)
+    proposal = space.starting_proposal()
+    candidate = space.apply(proposal)
+    assert all(0 <= value <= 1 for value in proposal)
+    for indices, budget in space.groups:
+        fractions = [candidate[space.keys[i]] / space.rates[space.keys[i]] for i in indices]
+        assert all(.2 - 1e-12 <= value <= .7 + 1e-12 for value in fractions)
+        assert sum(fractions) == pytest.approx(budget)
+    fixed_bounds = SearchSpace(scenario, lower=.2, upper=.2)
+    assert fixed_bounds.apply(fixed_bounds.starting_proposal()) == pytest.approx(
+        {key: .2 * fixed_bounds.rates[key] for key in fixed_bounds.keys})
 
 
 def test_worker_counts_common_start_within_budget_for_all_algorithms(tmp_path,monkeypatch):
@@ -69,6 +88,8 @@ def test_worker_counts_common_start_within_budget_for_all_algorithms(tmp_path,mo
     monkeypatch.setattr(runner,'submit',simulate);monkeypatch.setattr(runner,'job',lambda jid:dict(status='completed',error=None))
     cid=campaigns.create(campaigns.CampaignSpec(name='Common start',scenario_ids=[sid],budget=3,repetitions=2,search_seeds=[1,2],validation_seeds=[101]))
     frozen=campaigns.get(cid)['body'];expected=frozen['scenarios'][0]['starting_configuration']
+    saved = {v['key']: v['idle_slope'] for v in SearchSpace(s).manifest['variables']}
+    assert expected['candidate'] == pytest.approx(saved)
     campaigns.status(cid,'running');campaigns.work(cid)
     row=campaigns.get(cid);assert row['status']=='completed',row['error']
     evaluations=campaigns.evaluations_all(cid)
@@ -93,7 +114,7 @@ def test_old_initialization_is_not_mixed_with_new_feedback(tmp_path,monkeypatch)
     s=Scenario.model_validate_json((ROOT/'tests/fixtures/legacy-scenarios/line-1.json').read_text());sid=storage.save_model(s)['id']
     cid=campaigns.create(campaigns.CampaignSpec(name='Old protocol',scenario_ids=[sid],algorithms=['random']))
     with runner.connect() as db:
-        body=json.loads(db.execute('SELECT body FROM campaigns WHERE id=?',(cid,)).fetchone()['body']);body.pop('initialization')
+        body=json.loads(db.execute('SELECT body FROM campaigns WHERE id=?',(cid,)).fetchone()['body']);body['initialization']['version']='shared-center-v1'
         db.execute('UPDATE campaigns SET body=? WHERE id=?',(json.dumps(body),cid))
     with pytest.raises(ValueError,match='older initialization'):campaigns.start(cid)
     assert campaigns.get(cid)['status']=='draft'

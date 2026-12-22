@@ -216,7 +216,8 @@ def run_trial(directory, task, network, spec, store):
     scenario = Scenario.model_validate(network['scenario'])
     space = SearchSpace(scenario, spec.cap, spec.lower, spec.upper)
     algorithm = task['algorithm']
-    adapter = Adapter(algorithm, space.dimension, task['optimizer_seed'], spec.budget, spec.algorithm_options.get(algorithm))
+    adapter = Adapter(algorithm, space.dimension, task['optimizer_seed'], spec.budget, spec.algorithm_options.get(algorithm),
+                      starting_proposal=network['starting_configuration']['proposal'])
     checkpoint = directory / 'search.json'
     state = read_json(checkpoint) or new_search()
 

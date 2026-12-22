@@ -30,6 +30,14 @@ class SearchSpace:
         self.diagnostics=result['diagnostics']
         self.complexity=dict(nodes=len(scenario.nodes),switches=sum(n.kind=='switch' for n in scenario.nodes),devices=sum(n.kind=='device' for n in scenario.nodes),links=len(scenario.links),flows=len(scenario.flows),variables=self.dimension,max_hops=max(len(p) for paths in result['paths'].values() for p in paths.values()),offered_load=result['loads'])
 
+    def starting_proposal(self):
+        """Encode the saved idleSlopes in the optimizer's normalized coordinates."""
+        saved = {v['key']: v['idle_slope'] for v in self.manifest['variables']}
+        if self.upper == self.lower:
+            return [0.] * self.dimension
+        fractions = np.asarray([saved[key] / self.rates[key] for key in self.keys])
+        return np.clip((fractions - self.lower) / (self.upper - self.lower), 0., 1.).tolist()
+
     def apply(self, proposal):
         a=np.asarray(proposal,dtype=float)
         if a.shape!=(self.dimension,) or not np.isfinite(a).all():raise ValueError('Invalid optimizer proposal')

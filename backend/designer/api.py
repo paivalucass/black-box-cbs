@@ -170,7 +170,9 @@ def campaign_action(id,action):
     return jsonify(campaigns.get(id)),202
 
 @app.get('/api/campaigns/<id>/evaluations')
-def campaign_evaluations(id):return jsonify(campaigns.evaluations(id,int(request.args.get('offset',0)),int(request.args.get('limit',100))))
+def campaign_evaluations(id):
+    return jsonify(campaigns.evaluations(id, int(request.args.get('offset', 0)), int(request.args.get('limit', 100)),
+                                         summary=request.args.get('view') == 'summary'))
 
 @app.get('/api/campaigns/<id>/export')
 def campaign_export(id):
